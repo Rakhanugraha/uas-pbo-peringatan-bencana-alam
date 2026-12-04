@@ -1,0 +1,7 @@
+target/
+ders.db
+*.db-shm
+*.db-wal
+.vscode/
+.idea/
+*.log
