@@ -2,6 +2,7 @@ package com.ders.service;
 
 import com.ders.exception.DataTidakValidException;
 import com.ders.exception.DersException;
+import com.ders.exception.AutentikasiGagalException;
 import com.ders.model.JenisBencana;
 import com.ders.model.Kejadian;
 import com.ders.model.LaporanKejadian;
@@ -52,6 +53,13 @@ public class LaporanService {
         return repository.semuaKejadian().stream().filter(k->k.getPrioritas()==priority).collect(Collectors.toList());
     }
     public List<JenisBencana> jenisBencana() throws DersException { return repository.semuaJenis(); }
+    public List<Kejadian> laporanMasuk(Pengguna actor) throws DersException {
+        if(actor==null || !actor.isAktif() || actor.getPeran()!=Peran.OPERATOR)
+            throw new AutentikasiGagalException("Daftar laporan masuk hanya untuk Operator.");
+        return repository.semuaKejadian().stream()
+            .filter(k->k.getStatus()==com.ders.model.StatusKejadian.DILAPORKAN)
+            .collect(Collectors.toList());
+    }
     public Pengguna operatorAktif() throws DersException {
         return repository.semuaPengguna().stream().filter(u->u.isAktif()&&u.getPeran()==Peran.OPERATOR).findFirst().orElse(null);
     }

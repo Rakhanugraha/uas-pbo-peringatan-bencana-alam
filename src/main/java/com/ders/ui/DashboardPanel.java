@@ -6,6 +6,8 @@ import com.ders.model.*;
 import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.*;
 import java.util.List;
 
@@ -55,6 +57,11 @@ public class DashboardPanel extends JPanel {
         search.addActionListener(e -> refresh());
         loadTypes();
         refresh();
+        if(user.getPeran()==Peran.OPERATOR || user.getPeran()==Peran.KOORDINATOR || user.getPeran()==Peran.PIMPINAN) {
+            addComponentListener(new ComponentAdapter() {
+                @Override public void componentShown(ComponentEvent event) { refresh(); }
+            });
+        }
     }
 
     private JComponent createHeading() {
@@ -114,6 +121,10 @@ public class DashboardPanel extends JPanel {
         c.weightx = 0;
         c.insets = new Insets(18, 0, 0, 0);
         JButton apply = UiSupport.button("Terapkan");
+        apply.setForeground(UiSupport.WHITE);
+        apply.setBackground(UiSupport.BLUE);
+        apply.setOpaque(true);
+        apply.setContentAreaFilled(true);
         apply.addActionListener(e -> refresh());
         controls.add(apply, c);
         filterCard.add(heading, BorderLayout.NORTH);

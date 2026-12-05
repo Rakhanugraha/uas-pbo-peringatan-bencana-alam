@@ -40,7 +40,7 @@ public class FormLaporanDialog extends JDialog {
         JPanel actions=new JPanel(new FlowLayout(FlowLayout.RIGHT)); actions.add(cancel); actions.add(send); add(actions,BorderLayout.SOUTH);
         cancel.addActionListener(e->dispose()); send.addActionListener(e->kirim());
         choosePhoto.addActionListener(e->pilihFoto());
-        waktu.setText(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+        waktu.setText(app.waktu().sekarang().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
         loadJenis(); pack(); setLocationRelativeTo(owner);
     }
     private void addRow(JPanel p,GridBagConstraints c,int row,String label,Component field) {

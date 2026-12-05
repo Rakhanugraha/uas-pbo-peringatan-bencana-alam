@@ -14,6 +14,10 @@ public class AuthService {
         Pengguna user=repository.pengguna(username==null?"":username.trim());
         if(user==null || !user.isAktif() || !PasswordHasher.verifikasi(password,user.getPasswordHash()))
             throw new AutentikasiGagalException("Username atau password salah, atau akun tidak aktif.");
+        if(!PasswordHasher.isBcryptHash(user.getPasswordHash())) {
+            String upgraded=PasswordHasher.hash(password);
+            if(repository.upgradePasswordHash(user.getIdPengguna(),user.getPasswordHash(),upgraded)) user.setPasswordHash(upgraded);
+        }
         return user;
     }
     public void logout() { }

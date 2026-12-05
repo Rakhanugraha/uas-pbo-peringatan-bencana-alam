@@ -14,8 +14,8 @@ public class RekapService {
     private final JdbcDersRepository repository;
     public RekapService(JdbcDersRepository repository) { this.repository=repository; }
     public Rekap rekap(LocalDateTime dari,LocalDateTime sampai,Pengguna actor) throws DersException {
-        if(actor==null || !actor.isAktif() || actor.getPeran()!=Peran.PIMPINAN)
-            throw new AutentikasiGagalException("Rekapitulasi hanya untuk Pimpinan.");
+        if(actor==null || !actor.isAktif() || !actor.getHakAkses().contains("REKAP_LIHAT"))
+            throw new AutentikasiGagalException("Rekapitulasi memerlukan hak akses REKAP_LIHAT.");
         if(dari==null || sampai==null || dari.isAfter(sampai)) throw new com.ders.exception.DataTidakValidException("Periode rekap tidak valid.");
         return repository.rekap(dari,sampai);
     }

@@ -6,6 +6,8 @@ import com.ders.model.Pengguna;
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 /** Jendela utama yang membangun tab berdasarkan akses polimorfik pengguna. */
 public class MainFrame extends JFrame {
@@ -14,6 +16,7 @@ public class MainFrame extends JFrame {
     private final Runnable onLogout;
     private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
     private final JLabel notificationCount = new JLabel();
+    private final Timer badgeRefreshTimer;
 
     public MainFrame(Pengguna user, AppContext app, Runnable onLogout) {
         super("DERS | " + user.getNama());
@@ -35,6 +38,11 @@ public class MainFrame extends JFrame {
         tabs.addChangeListener(e -> {
             refreshBadge();
             refreshTabColors();
+        });
+        badgeRefreshTimer=new Timer(3000,event->refreshBadge());
+        badgeRefreshTimer.start();
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowClosed(WindowEvent event) { badgeRefreshTimer.stop(); }
         });
         refreshTabColors();
     }
@@ -147,7 +155,8 @@ public class MainFrame extends JFrame {
             case "Dashboard" -> new DashboardPanel(user, app);
             case "Laporan Masuk" -> new LaporanMasukPanel(user, app);
             case "Alokasi Sumber Daya" -> new AlokasiPanel(user, app);
-            case "Update Status", "Tugas Saya" -> new UpdateStatusPanel(user, app);
+            case "Update Status" -> new UpdateStatusPanel(user, app, false);
+            case "Tugas Saya" -> new UpdateStatusPanel(user, app, true);
             case "Lokasi Pengungsian" -> new LokasiPengungsianPanel(user, app);
             case "Data Master" -> new DataMasterPanel(user, app);
             case "Pengaturan" -> new PengaturanPanel(user, app);
@@ -160,7 +169,7 @@ public class MainFrame extends JFrame {
 
     private void refreshBadge() {
         try {
-            notificationCount.setText("●  " + app.notifikasi().jumlahBelumDibaca(user.getIdPengguna()) + " notifikasi");
+            notificationCount.setText("●  " + app.notifikasi().jumlahBelumDibaca(user) + " notifikasi");
         } catch (DersException ex) {
             notificationCount.setText("Notifikasi tidak tersedia");
             UiSupport.error(this, ex);

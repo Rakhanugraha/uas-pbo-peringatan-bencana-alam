@@ -15,6 +15,9 @@ import java.util.*;
 /** Repository JDBC central untuk query agregat dan transaksi DERS. */
 public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
     @FunctionalInterface private interface Tx<T> { T run(Connection c) throws Exception; }
+    @FunctionalInterface public interface SelesaikanAction {
+        void run(Connection connection,int idKejadian,LocalDateTime now) throws Exception;
+    }
     private final Database database;
     private final WaktuProvider waktu;
     public JdbcDersRepository(Database database, WaktuProvider waktu) { this.database=database; this.waktu=waktu; }
@@ -42,7 +45,7 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
     @Override public LaporanKejadian simpan(LaporanKejadian laporan) throws DersException {
         return transaksi(c -> {
             int seq=1;
-            try(Statement st=c.createStatement(); ResultSet rs=st.executeQuery("SELECT COALESCE(MAX(id_laporan),0)+1 FROM laporan_kejadian")) { rs.next(); seq=rs.getInt(1); }
+            try(Statement st=c.createStatement(); ResultSet rs=st.executeQuery("SELECT COALESCE(MAX(CAST(SUBSTR(kode_laporan,5) AS INTEGER)),0)+1 FROM laporan_kejadian")) { rs.next(); seq=rs.getInt(1); }
             String code=String.format(Locale.ROOT,"DRS-%04d",seq);
             laporan.setKodeLaporan(code);
             try(PreparedStatement ps=c.prepareStatement("INSERT INTO laporan_kejadian(kode_laporan,id_jenis,nama_pelapor,no_telepon,alamat,latitude,longitude,deskripsi,jumlah_korban,foto_url,waktu_kejadian,waktu_lapor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",Statement.RETURN_GENERATED_KEYS)) {
@@ -116,6 +119,13 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
                 return PenggunaFactory.buat(Peran.valueOf(rs.getString("peran")),id,rs.getString("nama"),rs.getString("username"),rs.getString("password_hash"),rs.getInt("aktif")==1);
             }
         } catch(SQLException|IllegalArgumentException ex) { throw new DersException("Gagal membaca pengguna: "+ex.getMessage(),ex); }
+    }
+    public boolean upgradePasswordHash(int id,String previousHash,String upgradedHash) throws DersException {
+        try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement(
+            "UPDATE pengguna SET password_hash=? WHERE id_pengguna=? AND password_hash=?")) {
+            ps.setString(1,upgradedHash); ps.setInt(2,id); ps.setString(3,previousHash);
+            return ps.executeUpdate()==1;
+        } catch(SQLException ex) { throw new DersException("Gagal memperbarui hash password: "+ex.getMessage(),ex); }
     }
     public List<Pengguna> semuaPengguna() throws DersException {
         List<Pengguna> users=new ArrayList<>();
@@ -239,7 +249,6 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
                 ps.setString(5,priority.name()); ps.setString(6,Database.fmt(waktu.sekarang())); ps.setInt(7,id); ps.executeUpdate();
             }
             addHistory(c,id,actor.getIdPengguna(),StatusKejadian.DILAPORKAN,StatusKejadian.TERVERIFIKASI,"Laporan diverifikasi",waktu.sekarang());
-            notifyRoles(c,Set.of(Peran.KOORDINATOR),"Kejadian "+k.getLaporan().getKodeLaporan()+" terverifikasi ("+priority+").");
             return null;
         });
     }
@@ -258,6 +267,12 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         });
     }
     public void alokasikan(int id,List<Integer> petugasIds,Map<Integer,Integer> equipment,Pengguna actor) throws DersException {
+        alokasikanInternal(id,petugasIds,equipment,actor,true);
+    }
+    public void alokasikanKoordinator(int id,List<Integer> petugasIds,Map<Integer,Integer> equipment,Pengguna actor) throws DersException {
+        alokasikanInternal(id,petugasIds,equipment,actor,false);
+    }
+    private void alokasikanInternal(int id,List<Integer> petugasIds,Map<Integer,Integer> equipment,Pengguna actor,boolean notifyInTransaction) throws DersException {
         cekAkses(actor,Peran.KOORDINATOR);
         if((petugasIds==null||petugasIds.isEmpty()) && (equipment==null||equipment.isEmpty())) throw new DataTidakValidException("Pilih minimal satu petugas atau peralatan.");
         transaksi(c->{
@@ -283,7 +298,7 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
                 try(PreparedStatement ps=c.prepareStatement("SELECT id_pengguna FROM petugas WHERE id_petugas=?")) {
                     ps.setInt(1,staffId); try(ResultSet rs=ps.executeQuery()){if(rs.next()){int u=rs.getInt(1); if(!rs.wasNull()) linkedUser=u;}}
                 }
-                if(linkedUser!=null) notifyUser(c,linkedUser,"Anda ditugaskan pada kejadian "+k.getLaporan().getKodeLaporan()+".");
+                if(notifyInTransaction && linkedUser!=null) notifyUser(c,linkedUser,"Anda ditugaskan pada kejadian "+k.getLaporan().getKodeLaporan()+".");
             }
             if(equipment!=null) for(Map.Entry<Integer,Integer> e:equipment.entrySet()) {
                 int quantity=e.getValue()==null?0:e.getValue();
@@ -304,6 +319,15 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         });
     }
     public void ubahStatus(int id,StatusKejadian next,Pengguna actor,String note) throws DersException {
+        ubahStatusInternal(id,next,actor,note,null,true);
+    }
+    public void ubahStatusDenganSelesaikan(int id,StatusKejadian next,Pengguna actor,String note,SelesaikanAction completion) throws DersException {
+        ubahStatusInternal(id,next,actor,note,completion,true);
+    }
+    public void ubahStatusPetugas(int id,StatusKejadian next,Pengguna actor,String note) throws DersException {
+        ubahStatusInternal(id,next,actor,note,null,false);
+    }
+    private void ubahStatusInternal(int id,StatusKejadian next,Pengguna actor,String note,SelesaikanAction completion,boolean notifyInTransaction) throws DersException {
         if(actor==null) throw new AutentikasiGagalException("Sesi pengguna tidak valid.");
         if(actor.getPeran()!=Peran.KOORDINATOR && actor.getPeran()!=Peran.PETUGAS)
             throw new AutentikasiGagalException("Peran ini tidak dapat memperbarui status penanganan.");
@@ -331,6 +355,8 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
             }
             addHistory(c,id,actor.getIdPengguna(),old,next,note,now);
             if(next==StatusKejadian.SELESAI) {
+                if(completion!=null) completion.run(c,id,now);
+                else {
                 try(PreparedStatement ps=c.prepareStatement("SELECT id_petugas FROM alokasi_petugas WHERE id_kejadian=? AND waktu_selesai IS NULL")) {
                     ps.setInt(1,id); try(ResultSet rs=ps.executeQuery()){while(rs.next()) try(PreparedStatement up=c.prepareStatement("UPDATE petugas SET status='TERSEDIA' WHERE id_petugas=?")){up.setInt(1,rs.getInt(1));up.executeUpdate();}}
                 }
@@ -339,7 +365,8 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
                     ps.setInt(1,id); try(ResultSet rs=ps.executeQuery()){while(rs.next()) try(PreparedStatement up=c.prepareStatement("UPDATE peralatan SET stok_tersedia=MIN(stok_total,stok_tersedia+?) WHERE id_peralatan=?")){up.setInt(1,rs.getInt("jumlah"));up.setInt(2,rs.getInt("id_peralatan"));up.executeUpdate();}}
                 }
                 try(PreparedStatement ps=c.prepareStatement("UPDATE alokasi_peralatan SET waktu_kembali=? WHERE id_kejadian=? AND waktu_kembali IS NULL")){ps.setString(1,Database.fmt(now));ps.setInt(2,id);ps.executeUpdate();}
-                notifyRoles(c,Set.of(Peran.KOORDINATOR,Peran.PIMPINAN),"Kejadian "+k.getLaporan().getKodeLaporan()+" telah selesai.");
+                }
+                if(notifyInTransaction) notifyRoles(c,Set.of(Peran.KOORDINATOR,Peran.PIMPINAN),"Kejadian "+k.getLaporan().getKodeLaporan()+" telah selesai.");
             }
             return null;
         });
@@ -348,6 +375,30 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         try(PreparedStatement ps=c.prepareStatement("INSERT INTO riwayat_status(id_kejadian,id_pengguna,status_lama,status_baru,catatan,waktu) VALUES(?,?,?,?,?,?)")) {
             ps.setInt(1,event); if(user==null) ps.setNull(2,Types.INTEGER); else ps.setInt(2,user);
             ps.setString(3,old==null?null:old.name()); ps.setString(4,next.name()); ps.setString(5,note); ps.setString(6,Database.fmt(at)); ps.executeUpdate();
+        }
+    }
+    public void selesaikanSumberDaya(Connection c,int idKejadian,LocalDateTime now) throws SQLException {
+        try(PreparedStatement ps=c.prepareStatement("SELECT id_petugas FROM alokasi_petugas WHERE id_kejadian=? AND waktu_selesai IS NULL")) {
+            ps.setInt(1,idKejadian);
+            try(ResultSet rs=ps.executeQuery()) {
+                while(rs.next()) try(PreparedStatement up=c.prepareStatement("UPDATE petugas SET status='TERSEDIA' WHERE id_petugas=?")) {
+                    up.setInt(1,rs.getInt(1)); up.executeUpdate();
+                }
+            }
+        }
+        try(PreparedStatement ps=c.prepareStatement("UPDATE alokasi_petugas SET waktu_selesai=? WHERE id_kejadian=? AND waktu_selesai IS NULL")) {
+            ps.setString(1,Database.fmt(now)); ps.setInt(2,idKejadian); ps.executeUpdate();
+        }
+        try(PreparedStatement ps=c.prepareStatement("SELECT id_peralatan,jumlah FROM alokasi_peralatan WHERE id_kejadian=? AND waktu_kembali IS NULL")) {
+            ps.setInt(1,idKejadian);
+            try(ResultSet rs=ps.executeQuery()) {
+                while(rs.next()) try(PreparedStatement up=c.prepareStatement("UPDATE peralatan SET stok_tersedia=MIN(stok_total,stok_tersedia+?) WHERE id_peralatan=?")) {
+                    up.setInt(1,rs.getInt("jumlah")); up.setInt(2,rs.getInt("id_peralatan")); up.executeUpdate();
+                }
+            }
+        }
+        try(PreparedStatement ps=c.prepareStatement("UPDATE alokasi_peralatan SET waktu_kembali=? WHERE id_kejadian=? AND waktu_kembali IS NULL")) {
+            ps.setString(1,Database.fmt(now)); ps.setInt(2,idKejadian); ps.executeUpdate();
         }
     }
     private void cekAkses(Pengguna user,Peran role) throws AutentikasiGagalException {
@@ -361,8 +412,9 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         }
     }
     private void notifyUser(Connection c,int userId,String message) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("INSERT INTO notifikasi(id_pengguna,pesan,sudah_dibaca,waktu) VALUES(?,?,0,?)")) {
-            ps.setInt(1,userId); ps.setString(2,message); ps.setString(3,Database.fmt(waktu.sekarang())); ps.executeUpdate();
+        try(PreparedStatement ps=c.prepareStatement("INSERT INTO notifikasi(id_pengguna,pesan,sudah_dibaca,waktu) "
+            +"SELECT ?,?,0,? WHERE EXISTS(SELECT 1 FROM pengguna WHERE id_pengguna=? AND aktif=1)")) {
+            ps.setInt(1,userId); ps.setString(2,message); ps.setString(3,Database.fmt(waktu.sekarang())); ps.setInt(4,userId); ps.executeUpdate();
         }
     }
     public void simpanLokasi(LokasiPengungsian l) throws DersException {
@@ -393,13 +445,20 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         });
     }
     public void hapusLokasi(int id) throws DersException {
-        run(c->{
+        transaksi(c->{
             try(PreparedStatement check=c.prepareStatement("SELECT jumlah_pengungsi FROM lokasi_pengungsian WHERE id_lokasi=?")) {
-                check.setInt(1,id); try(ResultSet rs=check.executeQuery()){if(!rs.next()) return; if(rs.getInt(1)>0) throw new DataTidakValidException("Lokasi yang masih memiliki pengungsi tidak dapat dihapus.");}
+                check.setInt(1,id); try(ResultSet rs=check.executeQuery()){
+                    if(!rs.next()) throw new DataTidakValidException("Lokasi tidak ditemukan.");
+                    if(rs.getInt(1)>0) throw new DataTidakValidException("Lokasi yang masih memiliki pengungsi tidak dapat dihapus.");
+                }
+            }
+            try(PreparedStatement links=c.prepareStatement("DELETE FROM kejadian_pengungsian WHERE id_lokasi=?")) {
+                links.setInt(1,id); links.executeUpdate();
             }
             try(PreparedStatement ps=c.prepareStatement("DELETE FROM lokasi_pengungsian WHERE id_lokasi=?")) {
-                ps.setInt(1,id); try { ps.executeUpdate(); } catch(SQLException ex) { throw new DataTidakValidException("Lokasi yang tertaut ke kejadian tidak dapat dihapus."); }
+                ps.setInt(1,id); ps.executeUpdate();
             }
+            return null;
         });
     }
     public void tautkanLokasi(int incidentId,int locationId,Pengguna actor) throws DersException {
@@ -410,6 +469,30 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
             try { if(ps.executeUpdate()==0) { /* tautan sudah ada */ } }
             catch(SQLException ex) { throw new DataTidakValidException("Kejadian atau lokasi tidak ditemukan."); }
         }});
+    }
+    public void tautkanLokasi(int incidentId,List<Integer> locationIds) throws DersException {
+        if(locationIds==null || locationIds.isEmpty()) throw new DataTidakValidException("Pilih minimal satu lokasi pengungsian.");
+        transaksi(c->{
+            try(PreparedStatement ps=c.prepareStatement("INSERT OR IGNORE INTO kejadian_pengungsian(id_kejadian,id_lokasi) VALUES(?,?)")) {
+                for(int locationId:new LinkedHashSet<>(locationIds)) {
+                    ps.setInt(1,incidentId); ps.setInt(2,locationId); ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            return null;
+        });
+    }
+    public void lepasLokasi(int incidentId,List<Integer> locationIds) throws DersException {
+        if(locationIds==null || locationIds.isEmpty()) throw new DataTidakValidException("Pilih minimal satu tautan lokasi untuk dilepas.");
+        transaksi(c->{
+            try(PreparedStatement ps=c.prepareStatement("DELETE FROM kejadian_pengungsian WHERE id_kejadian=? AND id_lokasi=?")) {
+                for(int locationId:new LinkedHashSet<>(locationIds)) {
+                    ps.setInt(1,incidentId); ps.setInt(2,locationId); ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            return null;
+        });
     }
     public List<Notifikasi> notifikasi(int userId) throws DersException {
         List<Notifikasi> result=new ArrayList<>();
@@ -425,6 +508,19 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
     }
     public void tandaiDibaca(int id,int userId) throws DersException {
         run(c->{try(PreparedStatement ps=c.prepareStatement("UPDATE notifikasi SET sudah_dibaca=1 WHERE id_notifikasi=? AND id_pengguna=?")){ps.setInt(1,id);ps.setInt(2,userId);ps.executeUpdate();}});
+    }
+    public void tandaiSemuaDibaca(int userId) throws DersException {
+        run(c->{try(PreparedStatement ps=c.prepareStatement("UPDATE notifikasi SET sudah_dibaca=1 WHERE id_pengguna=? AND sudah_dibaca=0")){
+            ps.setInt(1,userId); ps.executeUpdate();
+        }});
+    }
+    public void kirimKe(int userId,String message) throws DersException {
+        if(userId<=0 || message==null || message.isBlank()) throw new DataTidakValidException("Penerima dan pesan notifikasi wajib diisi.");
+        transaksi(c->{notifyUser(c,userId,message); return null;});
+    }
+    public void kirimKePeran(Peran role,String message) throws DersException {
+        if(role==null || message==null || message.isBlank()) throw new DataTidakValidException("Peran dan pesan notifikasi wajib diisi.");
+        transaksi(c->{notifyRoles(c,Set.of(role),message); return null;});
     }
 
     public void simpanPengguna(Pengguna u,String plainPassword,Pengguna actor) throws DersException {
@@ -477,17 +573,19 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
     }
     public void hapusMaster(String table,int id,Pengguna actor) throws DersException {
         cekAkses(actor,Peran.ADMIN);
-        Map<String,String> allow=Map.of("petugas","id_petugas","peralatan","id_peralatan","jenis_bencana","id_jenis");
+        Map<String,String> allow=Map.of("petugas","id_petugas","peralatan","id_peralatan","jenis_bencana","id_jenis","jenis","id_jenis");
         String col=allow.get(table);
         if(col==null) throw new DataTidakValidException("Jenis data master tidak valid.");
-        run(c->{
-            String check=switch(table) {
+        String tableName="jenis".equals(table)?"jenis_bencana":table;
+        transaksi(c->{
+            String check=switch(tableName) {
                 case "petugas" -> "SELECT COUNT(*) FROM alokasi_petugas WHERE id_petugas=?";
                 case "peralatan" -> "SELECT COUNT(*) FROM alokasi_peralatan WHERE id_peralatan=?";
                 default -> "SELECT COUNT(*) FROM laporan_kejadian WHERE id_jenis=?";
             };
             try(PreparedStatement ps=c.prepareStatement(check)){ps.setInt(1,id);try(ResultSet rs=ps.executeQuery()){rs.next();if(rs.getInt(1)>0)throw new DataTidakValidException("Data master yang sudah digunakan tidak dapat dihapus.");}}
-            try(PreparedStatement ps=c.prepareStatement("DELETE FROM "+table+" WHERE "+col+"=?")){ps.setInt(1,id);ps.executeUpdate();}
+            try(PreparedStatement ps=c.prepareStatement("DELETE FROM "+tableName+" WHERE "+col+"=?")){ps.setInt(1,id);ps.executeUpdate();}
+            return null;
         });
     }
     public String strategiAktif() throws DersException {
@@ -518,5 +616,11 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement("SELECT DISTINCT k.id_kejadian FROM kejadian k JOIN alokasi_petugas a ON a.id_kejadian=k.id_kejadian JOIN petugas p ON p.id_petugas=a.id_petugas WHERE p.id_pengguna=? AND a.waktu_selesai IS NULL AND k.status NOT IN ('SELESAI','DITOLAK') ORDER BY k.id_kejadian DESC")) {
             ps.setInt(1,userId); try(ResultSet rs=ps.executeQuery()){while(rs.next())result.add(kejadian(c,rs.getInt(1)));} return result;
         } catch(SQLException ex) { throw new DersException("Gagal membaca tugas petugas: "+ex.getMessage(),ex); }
+    }
+    public boolean petugasTertaut(int userId) throws DersException {
+        try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement("SELECT EXISTS(SELECT 1 FROM petugas WHERE id_pengguna=?)")) {
+            ps.setInt(1,userId);
+            try(ResultSet rs=ps.executeQuery()) { return rs.next() && rs.getInt(1)==1; }
+        } catch(SQLException ex) { throw new DersException("Gagal memeriksa tautan data petugas: "+ex.getMessage(),ex); }
     }
 }
