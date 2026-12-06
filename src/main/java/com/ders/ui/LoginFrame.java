@@ -38,14 +38,14 @@ public class LoginFrame extends JFrame {
         brand.setFont(new Font("Segoe UI", Font.BOLD, 22));
         brand.setForeground(UiSupport.WHITE);
         brand.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(255, 255, 255, 70)),
+            BorderFactory.createLineBorder(UiSupport.TABLE_HEADER),
             new EmptyBorder(8, 14, 8, 14)
         ));
         brand.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel eyebrow = new JLabel("DISASTER RESPONSE");
         eyebrow.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
-        eyebrow.setForeground(new Color(180, 226, 237));
+        eyebrow.setForeground(UiSupport.INFO_BG);
         eyebrow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel headline = new JLabel("<html>Kesiapsiagaan<br>dimulai dari respons<br>yang cepat.</html>");
@@ -55,14 +55,8 @@ public class LoginFrame extends JFrame {
 
         JLabel description = new JLabel("<html>Hubungkan laporan, tim lapangan,<br>dan sumber daya dalam satu pusat<br>koordinasi yang tanggap.</html>");
         description.setFont(new Font("Segoe UI", Font.PLAIN, 15));
-        description.setForeground(new Color(220, 232, 244));
+        description.setForeground(UiSupport.TABLE_HEADER);
         description.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JLabel status = new JLabel("●  SISTEM SIAP DIGUNAKAN");
-        status.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 11));
-        status.setForeground(new Color(202, 255, 236));
-        status.setBorder(new EmptyBorder(18, 0, 0, 0));
-        status.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         welcome.add(brand);
         welcome.add(Box.createVerticalGlue());
@@ -71,10 +65,64 @@ public class LoginFrame extends JFrame {
         welcome.add(headline);
         welcome.add(Box.createVerticalStrut(18));
         welcome.add(description);
-        welcome.add(Box.createVerticalStrut(34));
-        welcome.add(status);
+        welcome.add(Box.createVerticalStrut(24));
+        welcome.add(feature("Laporan kejadian terpusat"));
+        welcome.add(Box.createVerticalStrut(10));
+        welcome.add(feature("Koordinasi tim dan sumber daya"));
+        welcome.add(Box.createVerticalStrut(10));
+        welcome.add(feature("Pemantauan respons secara langsung"));
+        welcome.add(Box.createVerticalStrut(28));
+        welcome.add(UiSupport.badge("SISTEM SIAP DIGUNAKAN", UiSupport.SUCCESS, UiSupport.SUCCESS_BG));
         welcome.add(Box.createVerticalGlue());
         return welcome;
+    }
+
+    private JLabel feature(String text) {
+        JLabel label = new JLabel(text, new TealDotIcon(), SwingConstants.LEFT);
+        label.setFont(UiSupport.BODY_FONT);
+        label.setForeground(UiSupport.WHITE);
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return label;
+    }
+
+    private static final class TealDotIcon implements Icon {
+        @Override public int getIconWidth() { return 12; }
+        @Override public int getIconHeight() { return 12; }
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(UiSupport.TEAL);
+            g2.fillOval(x + 2, y + 2, 8, 8);
+            g2.dispose();
+        }
+    }
+
+    private static final class UserFieldIcon implements Icon {
+        @Override public int getIconWidth() { return 16; }
+        @Override public int getIconHeight() { return 16; }
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(UiSupport.MUTED);
+            g2.setStroke(new BasicStroke(1.6f));
+            g2.drawOval(x + 5, y + 1, 6, 6);
+            g2.drawArc(x + 2, y + 7, 12, 9, 0, 180);
+            g2.dispose();
+        }
+    }
+
+    private static final class PasswordFieldIcon implements Icon {
+        @Override public int getIconWidth() { return 16; }
+        @Override public int getIconHeight() { return 16; }
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(UiSupport.MUTED);
+            g2.setStroke(new BasicStroke(1.6f));
+            g2.drawArc(x + 4, y + 1, 8, 9, 0, 180);
+            g2.drawRoundRect(x + 2, y + 7, 12, 8, 3, 3);
+            g2.dispose();
+        }
     }
 
     private JComponent createLoginPanel() {
@@ -82,58 +130,75 @@ public class LoginFrame extends JFrame {
         outer.setBackground(UiSupport.LIGHT);
         outer.setBorder(new EmptyBorder(32, 34, 32, 34));
 
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        form.setBackground(UiSupport.WHITE);
-        form.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(UiSupport.BORDER),
-            new EmptyBorder(38, 40, 34, 40)
-        ));
-        form.setPreferredSize(new Dimension(420, 470));
+        JPanel form = UiSupport.card();
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        form.add(content, BorderLayout.CENTER);
+        form.setPreferredSize(new Dimension(420, 490));
 
         JLabel title = UiSupport.title("Selamat datang");
         title.setFont(new Font("Segoe UI", Font.BOLD, 27));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel subtitle = UiSupport.subtitle("Masuk untuk membuka ruang kerja DERS.");
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel usernameLabel = fieldLabel("USERNAME");
-        UiSupport.styleInput(username);
-        username.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        UiSupport.styleInput(username, new UserFieldIcon());
+        username.setAlignmentX(Component.LEFT_ALIGNMENT);
+        username.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         JLabel passwordLabel = fieldLabel("PASSWORD");
-        UiSupport.styleInput(password);
-        password.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        UiSupport.styleInput(password, new PasswordFieldIcon());
+        password.setAlignmentX(Component.LEFT_ALIGNMENT);
+        password.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
 
         JButton login = UiSupport.button("Masuk ke dashboard");
         login.setAlignmentX(Component.LEFT_ALIGNMENT);
-        login.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
-        login.setPreferredSize(new Dimension(320, 46));
-        JButton publicReport = UiSupport.secondaryButton("Buat laporan darurat");
+        login.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        JButton publicReport = UiSupport.dangerButton("Buat laporan darurat");
         publicReport.setAlignmentX(Component.LEFT_ALIGNMENT);
-        publicReport.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        publicReport.setPreferredSize(new Dimension(320, 44));
+        publicReport.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
 
-        JLabel demo = new JLabel("<html><div style='text-align:center'>Akun demo: admin, rina, budi, agus, siti, direktur<br>Password awal: password123</div></html>");
-        demo.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-        demo.setForeground(UiSupport.MUTED);
-        demo.setAlignmentX(Component.CENTER_ALIGNMENT);
+        JPanel demoCard = new JPanel();
+        demoCard.setLayout(new BoxLayout(demoCard, BoxLayout.Y_AXIS));
+        demoCard.setBackground(UiSupport.TABLE_HEADER);
+        demoCard.setBorder(BorderFactory.createEmptyBorder(9, 12, 9, 12));
+        demoCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel demoAccounts = new JLabel("Akun demo: admin, rina, budi, agus, siti, direktur");
+        JLabel demoPassword = new JLabel("Password awal: password123");
+        demoAccounts.setFont(UiSupport.BODY_FONT);
+        demoPassword.setFont(UiSupport.BODY_FONT);
+        demoAccounts.setForeground(UiSupport.MUTED);
+        demoPassword.setForeground(UiSupport.MUTED);
+        demoAccounts.setAlignmentX(Component.LEFT_ALIGNMENT);
+        demoPassword.setAlignmentX(Component.LEFT_ALIGNMENT);
+        demoCard.add(demoAccounts);
+        demoCard.add(Box.createVerticalStrut(4));
+        demoCard.add(demoPassword);
 
-        form.add(title);
-        form.add(Box.createVerticalStrut(8));
-        form.add(subtitle);
-        form.add(Box.createVerticalStrut(28));
-        form.add(usernameLabel);
-        form.add(Box.createVerticalStrut(7));
-        form.add(username);
-        form.add(Box.createVerticalStrut(18));
-        form.add(passwordLabel);
-        form.add(Box.createVerticalStrut(7));
-        form.add(password);
-        form.add(Box.createVerticalStrut(24));
-        form.add(login);
-        form.add(Box.createVerticalStrut(11));
-        form.add(publicReport);
-        form.add(Box.createVerticalGlue());
-        form.add(demo);
+        for (JComponent component : new JComponent[]{
+            title, subtitle, usernameLabel, username, passwordLabel, password, login, publicReport, demoCard
+        }) {
+            alignFullWidth(component);
+        }
+
+        content.add(title);
+        content.add(Box.createVerticalStrut(8));
+        content.add(subtitle);
+        content.add(Box.createVerticalStrut(24));
+        content.add(usernameLabel);
+        content.add(Box.createVerticalStrut(8));
+        content.add(username);
+        content.add(Box.createVerticalStrut(16));
+        content.add(passwordLabel);
+        content.add(Box.createVerticalStrut(8));
+        content.add(password);
+        content.add(Box.createVerticalStrut(24));
+        content.add(login);
+        content.add(Box.createVerticalStrut(8));
+        content.add(publicReport);
+        content.add(Box.createVerticalStrut(16));
+        content.add(demoCard);
 
         outer.add(form);
         login.addActionListener(e -> login());
@@ -141,6 +206,12 @@ public class LoginFrame extends JFrame {
         publicReport.addActionListener(e -> new FormLaporanDialog(this, app).setVisible(true));
         getRootPane().setDefaultButton(login);
         return outer;
+    }
+
+    private void alignFullWidth(JComponent component) {
+        component.setAlignmentX(Component.LEFT_ALIGNMENT);
+        Dimension preferred = component.getPreferredSize();
+        component.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferred.height));
     }
 
     private JLabel fieldLabel(String text) {
@@ -173,11 +244,8 @@ public class LoginFrame extends JFrame {
             super.paintComponent(graphics);
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            g.setPaint(new GradientPaint(0, 0, new Color(14, 42, 70), getWidth(), getHeight(), new Color(27, 105, 139)));
+            g.setPaint(new GradientPaint(0, 0, UiSupport.NAVY, getWidth(), getHeight(), UiSupport.BLUE));
             g.fillRect(0, 0, getWidth(), getHeight());
-            g.setColor(new Color(255, 255, 255, 18));
-            g.fillOval(getWidth() - 150, 55, 240, 240);
-            g.fillOval(getWidth() - 110, getHeight() - 190, 210, 210);
             g.dispose();
         }
     }

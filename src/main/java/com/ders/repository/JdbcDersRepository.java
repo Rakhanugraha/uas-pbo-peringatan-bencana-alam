@@ -108,7 +108,7 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement("SELECT * FROM pengguna WHERE username=?")) {
             ps.setString(1,username); try(ResultSet rs=ps.executeQuery()) {
                 if(!rs.next()) return null;
-                return PenggunaFactory.buat(Peran.valueOf(rs.getString("peran")),rs.getInt("id_pengguna"),rs.getString("nama"),rs.getString("username"),rs.getString("password_hash"),rs.getInt("aktif")==1);
+                return readPengguna(rs);
             }
         } catch(SQLException|IllegalArgumentException ex) { throw new DersException("Gagal membaca pengguna: "+ex.getMessage(),ex); }
     }
@@ -116,9 +116,109 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement("SELECT * FROM pengguna WHERE id_pengguna=?")) {
             ps.setInt(1,id); try(ResultSet rs=ps.executeQuery()) {
                 if(!rs.next()) return null;
-                return PenggunaFactory.buat(Peran.valueOf(rs.getString("peran")),id,rs.getString("nama"),rs.getString("username"),rs.getString("password_hash"),rs.getInt("aktif")==1);
+                return readPengguna(rs);
             }
         } catch(SQLException|IllegalArgumentException ex) { throw new DersException("Gagal membaca pengguna: "+ex.getMessage(),ex); }
+    }
+    private Pengguna readPengguna(ResultSet rs) throws SQLException {
+        Pengguna user=PenggunaFactory.buat(Peran.valueOf(rs.getString("peran")),rs.getInt("id_pengguna"),
+            rs.getString("nama"),rs.getString("username"),rs.getString("password_hash"),rs.getInt("aktif")==1);
+        user.setJabatan(rs.getString("jabatan"));
+        user.setEmail(rs.getString("email"));
+        user.setNoTelepon(rs.getString("no_telepon"));
+        user.setUnitInstansi(rs.getString("unit_instansi"));
+        user.setDibuatPada(Database.parse(rs.getString("dibuat_pada")));
+        user.setLoginTerakhir(Database.parse(rs.getString("login_terakhir")));
+        return user;
+    }
+    public boolean usernameDipakai(String username,int exceptId) throws DersException {
+        try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement(
+            "SELECT COUNT(*) FROM pengguna WHERE lower(username)=lower(?) AND id_pengguna<>?")) {
+            ps.setString(1,username); ps.setInt(2,exceptId);
+            try(ResultSet rs=ps.executeQuery()){rs.next();return rs.getInt(1)>0;}
+        } catch(SQLException ex) { throw new DersException("Gagal memeriksa username: "+ex.getMessage(),ex); }
+    }
+    public int jumlahAdminAktifSelain(int exceptId) throws DersException {
+        try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement(
+            "SELECT COUNT(*) FROM pengguna WHERE peran='ADMIN' AND aktif=1 AND id_pengguna<>?")) {
+            ps.setInt(1,exceptId); try(ResultSet rs=ps.executeQuery()){rs.next();return rs.getInt(1);}
+        } catch(SQLException ex) { throw new DersException("Gagal memeriksa administrator aktif: "+ex.getMessage(),ex); }
+    }
+    public Pengguna simpanProfil(int id,String nama,String username,String jabatan,String email,
+                                 String noTelepon,String unitInstansi) throws DersException {
+        return transaksi(c->{
+            Pengguna current=pengguna(c,id);
+            if(current==null || !current.isAktif()) throw new AutentikasiGagalException("Akun tidak ditemukan atau tidak aktif.");
+            try(PreparedStatement ps=c.prepareStatement(
+                "SELECT COUNT(*) FROM pengguna WHERE lower(username)=lower(?) AND id_pengguna<>?")) {
+                ps.setString(1,username); ps.setInt(2,id);
+                try(ResultSet rs=ps.executeQuery()){rs.next();if(rs.getInt(1)>0) throw new DataTidakValidException("Username sudah digunakan.");}
+            }
+            List<String> changes=new ArrayList<>();
+            if(!Objects.equals(current.getNama(),nama)) changes.add("Nama");
+            if(!Objects.equals(current.getUsername(),username)) changes.add("Username");
+            if(!Objects.equals(current.getJabatan(),jabatan)) changes.add("Jabatan");
+            if(!Objects.equals(current.getEmail(),email)) changes.add("Email");
+            if(!Objects.equals(current.getNoTelepon(),noTelepon)) changes.add("Nomor telepon");
+            if(!Objects.equals(current.getUnitInstansi(),unitInstansi)) changes.add("Unit/instansi");
+            try(PreparedStatement ps=c.prepareStatement(
+                "UPDATE pengguna SET nama=?,username=?,jabatan=?,email=?,no_telepon=?,unit_instansi=? WHERE id_pengguna=?")) {
+                ps.setString(1,nama); ps.setString(2,username); ps.setString(3,jabatan);
+                ps.setString(4,email); ps.setString(5,noTelepon); ps.setString(6,unitInstansi); ps.setInt(7,id);
+                if(ps.executeUpdate()!=1) throw new AutentikasiGagalException("Akun tidak ditemukan atau tidak aktif.");
+            }
+            if(!changes.isEmpty()) auditLog(c,id,id,"PROFILE_UPDATED",String.join(", ",changes),waktu.sekarang());
+            return pengguna(c,id);
+        });
+    }
+    private Pengguna pengguna(Connection c,int id) throws SQLException {
+        try(PreparedStatement ps=c.prepareStatement("SELECT * FROM pengguna WHERE id_pengguna=?")) {
+            ps.setInt(1,id); try(ResultSet rs=ps.executeQuery()){return rs.next()?readPengguna(rs):null;}
+        }
+    }
+    public boolean ubahPasswordHash(int id,String currentHash,String newHash) throws DersException {
+        return transaksi(c->{
+            try(PreparedStatement ps=c.prepareStatement(
+                "UPDATE pengguna SET password_hash=? WHERE id_pengguna=? AND password_hash=? AND aktif=1")) {
+                ps.setString(1,newHash); ps.setInt(2,id); ps.setString(3,currentHash);
+                boolean updated=ps.executeUpdate()==1;
+                if(updated) auditLog(c,id,id,"PASSWORD_CHANGED","Password diperbarui",waktu.sekarang());
+                return updated;
+            }
+        });
+    }
+    public LocalDateTime catatLogin(int id) throws DersException {
+        LocalDateTime loginTime=Database.parse(Database.fmt(waktu.sekarang()));
+        transaksi(c->{
+            try(PreparedStatement ps=c.prepareStatement("UPDATE pengguna SET login_terakhir=? WHERE id_pengguna=? AND aktif=1")) {
+                ps.setString(1,Database.fmt(loginTime)); ps.setInt(2,id);
+                if(ps.executeUpdate()!=1) throw new AutentikasiGagalException("Akun tidak ditemukan atau tidak aktif.");
+            }
+            auditLog(c,id,id,"LOGIN","Login berhasil",loginTime);
+            return null;
+        });
+        return loginTime;
+    }
+    private void auditLog(Connection c,int actorId,int targetId,String action,String detail,
+                          LocalDateTime timestamp) throws SQLException {
+        try(PreparedStatement ps=c.prepareStatement(
+            "INSERT INTO audit_log(actor_user_id,target_user_id,aksi,detail,waktu) VALUES(?,?,?,?,?)")) {
+            ps.setInt(1,actorId); ps.setInt(2,targetId); ps.setString(3,action);
+            ps.setString(4,detail); ps.setString(5,Database.fmt(timestamp)); ps.executeUpdate();
+        }
+    }
+    public List<AktivitasPengguna> aktivitasPengguna(int userId,int limit) throws DersException {
+        List<AktivitasPengguna> activities=new ArrayList<>();
+        int boundedLimit=Math.max(1,Math.min(limit,10));
+        try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement(
+            "SELECT aksi,detail,waktu FROM audit_log WHERE actor_user_id=? OR target_user_id=? ORDER BY waktu DESC,id_audit DESC LIMIT ?")) {
+            ps.setInt(1,userId); ps.setInt(2,userId); ps.setInt(3,boundedLimit);
+            try(ResultSet rs=ps.executeQuery()) {
+                while(rs.next()) activities.add(new AktivitasPengguna(
+                    rs.getString("aksi"),rs.getString("detail"),Database.parse(rs.getString("waktu"))));
+            }
+            return activities;
+        } catch(SQLException ex) { throw new DersException("Gagal membaca aktivitas pengguna: "+ex.getMessage(),ex); }
     }
     public boolean upgradePasswordHash(int id,String previousHash,String upgradedHash) throws DersException {
         try(Connection c=database.koneksi(); PreparedStatement ps=c.prepareStatement(
@@ -130,7 +230,7 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
     public List<Pengguna> semuaPengguna() throws DersException {
         List<Pengguna> users=new ArrayList<>();
         try(Connection c=database.koneksi(); Statement st=c.createStatement(); ResultSet rs=st.executeQuery("SELECT * FROM pengguna ORDER BY nama")) {
-            while(rs.next()) users.add(PenggunaFactory.buat(Peran.valueOf(rs.getString("peran")),rs.getInt("id_pengguna"),rs.getString("nama"),rs.getString("username"),rs.getString("password_hash"),rs.getInt("aktif")==1));
+            while(rs.next()) users.add(readPengguna(rs));
             return users;
         } catch(SQLException|IllegalArgumentException ex) { throw new DersException("Gagal membaca pengguna: "+ex.getMessage(),ex); }
     }
@@ -528,21 +628,57 @@ public class JdbcDersRepository implements Repository<LaporanKejadian,Integer> {
         if(u==null) throw new DataTidakValidException("Pengguna wajib diisi.");
         if(u.getIdPengguna()==0 && (plainPassword==null || plainPassword.isBlank()))
             throw new DataTidakValidException("Password awal wajib diisi.");
-        run(c->{
+        transaksi(c->{
             if(u.getIdPengguna()==0) {
-                try(PreparedStatement ps=c.prepareStatement("INSERT INTO pengguna(nama,username,password_hash,peran,aktif,dibuat_pada) VALUES(?,?,?,?,?,?)")) {
+                    try(PreparedStatement ps=c.prepareStatement("INSERT INTO pengguna(nama,username,password_hash,peran,aktif,dibuat_pada,jabatan) VALUES(?,?,?,?,?,?,?)")) {
                     ps.setString(1,u.getNama()); ps.setString(2,u.getUsername()); ps.setString(3,PasswordHasher.hash(plainPassword));
-                    ps.setString(4,u.getPeran().name()); ps.setInt(5,u.isAktif()?1:0); ps.setString(6,Database.fmt(waktu.sekarang())); ps.executeUpdate();
+                        ps.setString(4,u.getPeran().name()); ps.setInt(5,u.isAktif()?1:0); ps.setString(6,Database.fmt(waktu.sekarang()));
+                        ps.setString(7,u.getJabatan()); ps.executeUpdate();
                 }
+                    int targetId;
+                    try(PreparedStatement ps=c.prepareStatement("SELECT id_pengguna FROM pengguna WHERE lower(username)=lower(?)")) {
+                        ps.setString(1,u.getUsername()); try(ResultSet rs=ps.executeQuery()){rs.next();targetId=rs.getInt(1);}
+                    }
+                    auditLog(c,actor.getIdPengguna(),targetId,"USER_CREATED",
+                        "Akun dibuat dengan peran "+u.getPeran().name()+"; password awal ditetapkan",waktu.sekarang());
             } else {
-                try(PreparedStatement ps=c.prepareStatement("UPDATE pengguna SET nama=?,username=?,peran=?,aktif=? WHERE id_pengguna=?")) {
-                    ps.setString(1,u.getNama()); ps.setString(2,u.getUsername()); ps.setString(3,u.getPeran().name()); ps.setInt(4,u.isAktif()?1:0); ps.setInt(5,u.getIdPengguna()); ps.executeUpdate();
+                    Pengguna existing=pengguna(c,u.getIdPengguna());
+                    if(existing==null) throw new DataTidakValidException("Pengguna tidak ditemukan.");
+                    if(existing.getPeran()==Peran.ADMIN && existing.isAktif()
+                        && (u.getPeran()!=Peran.ADMIN || !u.isAktif())
+                        && jumlahAdminAktifSelain(c,u.getIdPengguna())==0)
+                        throw new DataTidakValidException("Administrator aktif terakhir tidak dapat dinonaktifkan atau diturunkan perannya.");
+                    try(PreparedStatement ps=c.prepareStatement("SELECT COUNT(*) FROM pengguna WHERE lower(username)=lower(?) AND id_pengguna<>?")) {
+                        ps.setString(1,u.getUsername()); ps.setInt(2,u.getIdPengguna());
+                        try(ResultSet rs=ps.executeQuery()){rs.next();if(rs.getInt(1)>0) throw new DataTidakValidException("Username sudah digunakan.");}
+                    }
+                    try(PreparedStatement ps=c.prepareStatement("UPDATE pengguna SET nama=?,username=?,peran=?,aktif=?,jabatan=? WHERE id_pengguna=?")) {
+                        ps.setString(1,u.getNama()); ps.setString(2,u.getUsername()); ps.setString(3,u.getPeran().name());
+                        ps.setInt(4,u.isAktif()?1:0); ps.setString(5,u.getJabatan()); ps.setInt(6,u.getIdPengguna());
+                        if(ps.executeUpdate()!=1) throw new DataTidakValidException("Pengguna tidak ditemukan.");
                 }
+                List<String> changes=new ArrayList<>();
+                if(!Objects.equals(existing.getNama(),u.getNama())) changes.add("Nama");
+                if(!Objects.equals(existing.getUsername(),u.getUsername())) changes.add("Username");
+                if(!Objects.equals(existing.getJabatan(),u.getJabatan())) changes.add("Jabatan");
+                if(existing.getPeran()!=u.getPeran()) changes.add("Peran: "+existing.getPeran()+" -> "+u.getPeran());
+                if(existing.isAktif()!=u.isAktif()) changes.add("Status akun");
+                if(!changes.isEmpty())
+                        auditLog(c,actor.getIdPengguna(),u.getIdPengguna(),"USER_UPDATED",String.join(", ",changes),waktu.sekarang());
                 if(plainPassword!=null && !plainPassword.isBlank()) try(PreparedStatement ps=c.prepareStatement("UPDATE pengguna SET password_hash=? WHERE id_pengguna=?")) {
                     ps.setString(1,PasswordHasher.hash(plainPassword)); ps.setInt(2,u.getIdPengguna()); ps.executeUpdate();
+                        auditLog(c,actor.getIdPengguna(),u.getIdPengguna(),"PASSWORD_RESET_BY_ADMIN",
+                            "Password direset oleh Admin",waktu.sekarang());
                 }
             }
+                return null;
         });
+    }
+    private int jumlahAdminAktifSelain(Connection c,int exceptId) throws SQLException {
+        try(PreparedStatement ps=c.prepareStatement(
+                "SELECT COUNT(*) FROM pengguna WHERE peran='ADMIN' AND aktif=1 AND id_pengguna<>?")) {
+                ps.setInt(1,exceptId); try(ResultSet rs=ps.executeQuery()){rs.next();return rs.getInt(1);}
+        }
     }
     public void simpanPetugas(Petugas p,Pengguna actor) throws DersException {
         cekAkses(actor,Peran.ADMIN);

@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.time.LocalDateTime;
 
 /** Akun pengguna abstrak dengan akses dan menu sesuai peran. */
 public abstract class Pengguna implements Notifiable {
@@ -15,6 +16,12 @@ public abstract class Pengguna implements Notifiable {
     private String username;
     private String passwordHash;
     private boolean aktif = true;
+    private String jabatan = "";
+    private String email = "";
+    private String noTelepon = "";
+    private String unitInstansi = "";
+    private LocalDateTime dibuatPada;
+    private LocalDateTime loginTerakhir;
     // [PBO: Association] Pengguna memiliki relasi pesan notifikasi.
     private final List<Notifikasi> notifikasi = new ArrayList<>();
 
@@ -49,6 +56,19 @@ public abstract class Pengguna implements Notifiable {
     }
     public boolean isAktif() { return aktif; }
     public void setAktif(boolean aktif) { this.aktif = aktif; }
+    public String getJabatan() { return jabatan; }
+    public void setJabatan(String jabatan) { this.jabatan = normalized(jabatan); }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = normalized(email); }
+    public String getNoTelepon() { return noTelepon; }
+    public void setNoTelepon(String noTelepon) { this.noTelepon = normalized(noTelepon); }
+    public String getUnitInstansi() { return unitInstansi; }
+    public void setUnitInstansi(String unitInstansi) { this.unitInstansi = normalized(unitInstansi); }
+    public LocalDateTime getDibuatPada() { return dibuatPada; }
+    public void setDibuatPada(LocalDateTime dibuatPada) { this.dibuatPada = dibuatPada; }
+    public LocalDateTime getLoginTerakhir() { return loginTerakhir; }
+    public void setLoginTerakhir(LocalDateTime loginTerakhir) { this.loginTerakhir = loginTerakhir; }
+    private static String normalized(String value) { return value == null ? "" : value.trim(); }
     public List<Notifikasi> getNotifikasi() { return Collections.unmodifiableList(notifikasi); }
     @Override public void kirimNotifikasi(String pesan) {
         notifikasi.add(new Notifikasi(0, pesan, false, java.time.LocalDateTime.now()));

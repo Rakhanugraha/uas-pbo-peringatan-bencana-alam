@@ -4,19 +4,25 @@ import com.ders.exception.DersException;
 import com.ders.model.Pengguna;
 
 import javax.swing.*;
-import javax.swing.plaf.basic.BasicTabbedPaneUI;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
 /** Jendela utama yang membangun tab berdasarkan akses polimorfik pengguna. */
 public class MainFrame extends JFrame {
-    private final Pengguna user;
+    private Pengguna user;
     private final AppContext app;
     private final Runnable onLogout;
     private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-    private final JLabel notificationCount = new JLabel();
+    private final JLabel notificationCount = UiSupport.badge("", UiSupport.INFO, UiSupport.INFO_BG);
     private final Timer badgeRefreshTimer;
+    private JLabel headerName;
+    private JLabel headerRole;
+    private UserAvatar headerAvatar;
+    private JPanel profilePanel;
 
     public MainFrame(Pengguna user, AppContext app, Runnable onLogout) {
         super("DERS | " + user.getNama());
@@ -34,17 +40,13 @@ public class MainFrame extends JFrame {
         configureTabs();
         add(tabs, BorderLayout.CENTER);
 
-        for (String menu : user.getDaftarMenu()) addTab(menu);
-        tabs.addChangeListener(e -> {
-            refreshBadge();
-            refreshTabColors();
-        });
+        rebuildTabs();
+        tabs.addChangeListener(e -> refreshBadge());
         badgeRefreshTimer=new Timer(3000,event->refreshBadge());
         badgeRefreshTimer.start();
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) { badgeRefreshTimer.stop(); }
         });
-        refreshTabColors();
     }
 
     private JComponent createHeader() {
@@ -71,83 +73,97 @@ public class MainFrame extends JFrame {
         brand.setForeground(UiSupport.WHITE);
         JLabel caption = new JLabel("Disaster Emergency Response System");
         caption.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-        caption.setForeground(new Color(190, 207, 225));
+        caption.setForeground(UiSupport.TABLE_HEADER);
         brandText.add(brand);
         brandText.add(caption);
         identity.add(brandText);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 3));
         actions.setOpaque(false);
-        notificationCount.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
-        notificationCount.setForeground(new Color(213, 250, 243));
-        notificationCount.setOpaque(true);
-        notificationCount.setBackground(new Color(35, 75, 96));
-        notificationCount.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         refreshBadge();
 
         JPanel userDetails = new JPanel();
         userDetails.setOpaque(false);
         userDetails.setLayout(new BoxLayout(userDetails, BoxLayout.Y_AXIS));
-        JLabel name = new JLabel(user.getNama());
-        name.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
-        name.setForeground(UiSupport.WHITE);
-        JLabel role = new JLabel(user.getPeran().name().replace('_', ' '));
-        role.setFont(new Font("Segoe UI", Font.PLAIN, 10));
-        role.setForeground(new Color(190, 207, 225));
-        userDetails.add(name);
-        userDetails.add(role);
-
-        JButton logout = UiSupport.secondaryButton("Keluar");
-        logout.setPreferredSize(new Dimension(84, 36));
-        logout.addActionListener(e -> {
-            app.auth().logout();
-            dispose();
-            onLogout.run();
-        });
+        headerName = new JLabel(user.getNama());
+        headerName.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
+        headerName.setForeground(UiSupport.WHITE);
+        headerRole = UiSupport.badge(user.getPeran().name().replace('_', ' '),
+            UiSupport.INFO, UiSupport.INFO_BG);
+        userDetails.add(headerName);
+        userDetails.add(headerRole);
+        headerAvatar=new UserAvatar(user,42);
+        JButton accountMenu=new JButton();
+        accountMenu.setLayout(new FlowLayout(FlowLayout.LEFT,10,0));
+        accountMenu.setOpaque(false);
+        accountMenu.setContentAreaFilled(false);
+        accountMenu.setBorder(new EmptyBorder(0,4,0,4));
+        accountMenu.setFocusPainted(false);
+        accountMenu.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        accountMenu.add(headerAvatar);
+        accountMenu.add(userDetails);
+        JPopupMenu popup=createAccountMenu();
+        accountMenu.addActionListener(event->showAccountMenu(popup,accountMenu));
+        MouseAdapter openMenu=new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent event) { showAccountMenu(popup,accountMenu); }
+        };
+        headerAvatar.addMouseListener(openMenu);
+        userDetails.addMouseListener(openMenu);
+        headerName.addMouseListener(openMenu);
+        headerRole.addMouseListener(openMenu);
         actions.add(notificationCount);
-        actions.add(userDetails);
-        actions.add(logout);
+        actions.add(accountMenu);
         header.add(identity, BorderLayout.WEST);
         header.add(actions, BorderLayout.EAST);
         return header;
     }
 
+    private JPopupMenu createAccountMenu() {
+        JPopupMenu popup=new JPopupMenu();
+        JMenuItem profile=new JMenuItem("Profil Saya");
+        profile.addActionListener(event->tabs.setSelectedComponent(profilePanel));
+        JMenuItem logout=new JMenuItem("Keluar");
+        logout.addActionListener(event->logout());
+        popup.add(profile);
+        popup.addSeparator();
+        popup.add(logout);
+        return popup;
+    }
+
+    private void showAccountMenu(JPopupMenu popup,Component source) {
+        popup.show(source,0,source.getHeight());
+    }
+
+    private void logout() {
+        app.auth().logout();
+        dispose();
+        onLogout.run();
+    }
+
+    private void refreshHeader() {
+        headerName.setText(user.getNama());
+        headerRole.setText(user.getPeran().name().replace('_',' '));
+        headerAvatar.setUser(user);
+        setTitle("DERS | " + user.getNama());
+    }
+
+    private void updateSessionUser(Pengguna updated) {
+        if(updated==null || updated.getIdPengguna()!=user.getIdPengguna()) return;
+        user=updated;
+        refreshHeader();
+        rebuildTabs();
+        refreshBadge();
+    }
+
+    private void rebuildTabs() {
+        tabs.removeAll();
+        for(String menu:user.getDaftarMenu()) addTab(menu);
+        profilePanel=new ProfilPanel(user,app,this::refreshHeader);
+        tabs.addTab("Profil Saya",profilePanel);
+    }
+
     private void configureTabs() {
-        tabs.setFont(UiSupport.SEMIBOLD_FONT);
-        tabs.setBackground(UiSupport.LIGHT);
-        tabs.setForeground(UiSupport.MUTED);
-        tabs.setBorder(BorderFactory.createEmptyBorder(8, 18, 0, 18));
-        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
-        tabs.setUI(new BasicTabbedPaneUI() {
-            @Override
-            protected Insets getTabInsets(int tabPlacement, int tabIndex) {
-                return new Insets(10, 15, 10, 15);
-            }
-
-            @Override
-            protected Insets getContentBorderInsets(int tabPlacement) {
-                return new Insets(1, 0, 0, 0);
-            }
-
-            @Override
-            protected void paintTabBackground(Graphics graphics, int tabPlacement, int tabIndex,
-                                              int x, int y, int width, int height, boolean selected) {
-                graphics.setColor(selected ? UiSupport.BLUE : UiSupport.LIGHT);
-                graphics.fillRoundRect(x + 2, y + 3, width - 4, height - 4, 12, 12);
-            }
-
-            @Override
-            protected void paintTabBorder(Graphics graphics, int tabPlacement, int tabIndex,
-                                          int x, int y, int width, int height, boolean selected) {
-            }
-
-            @Override
-            protected void paintContentBorder(Graphics graphics, int tabPlacement, int selectedIndex) {
-                graphics.setColor(UiSupport.BORDER);
-                graphics.drawLine(0, calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight),
-                    tabPane.getWidth(), calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight));
-            }
-        });
+        UiSupport.styleTabs(tabs);
     }
 
     private void addTab(String menu) {
@@ -158,7 +174,7 @@ public class MainFrame extends JFrame {
             case "Update Status" -> new UpdateStatusPanel(user, app, false);
             case "Tugas Saya" -> new UpdateStatusPanel(user, app, true);
             case "Lokasi Pengungsian" -> new LokasiPengungsianPanel(user, app);
-            case "Data Master" -> new DataMasterPanel(user, app);
+            case "Data Master" -> new DataMasterPanel(user, app,this::updateSessionUser);
             case "Pengaturan" -> new PengaturanPanel(user, app);
             case "Rekapitulasi" -> new RekapPanel(user, app);
             case "Notifikasi" -> new NotifikasiPanel(user, app, this::refreshBadge);
@@ -169,18 +185,14 @@ public class MainFrame extends JFrame {
 
     private void refreshBadge() {
         try {
-            notificationCount.setText("●  " + app.notifikasi().jumlahBelumDibaca(user) + " notifikasi");
+            int unread = app.notifikasi().jumlahBelumDibaca(user);
+            notificationCount.setText("Notifikasi " + unread);
+            notificationCount.setForeground(unread > 0 ? UiSupport.WARNING_TEXT : UiSupport.INFO);
+            notificationCount.setBackground(unread > 0 ? UiSupport.WARNING_BG : UiSupport.INFO_BG);
         } catch (DersException ex) {
             notificationCount.setText("Notifikasi tidak tersedia");
             UiSupport.error(this, ex);
         }
     }
 
-    private void refreshTabColors() {
-        int selected = tabs.getSelectedIndex();
-        for (int i = 0; i < tabs.getTabCount(); i++) {
-            tabs.setForegroundAt(i, i == selected ? UiSupport.WHITE : UiSupport.MUTED);
-        }
-        tabs.repaint();
-    }
 }

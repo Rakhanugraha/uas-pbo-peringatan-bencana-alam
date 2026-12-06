@@ -19,7 +19,7 @@ public class NotifikasiPanel extends JPanel {
     private final AppContext app;
     private final Runnable changed;
     private final JTable table=UiSupport.table(new Object[0][0],new Object[]{"ID","Status","Waktu","Pesan"});
-    private final JButton read=UiSupport.button("Tandai Dibaca");
+    private final JButton read=UiSupport.secondaryButton("Tandai Dibaca");
     private final boolean operatorView;
     private final boolean coordinatorView;
     private final boolean petugasView;
@@ -33,11 +33,19 @@ public class NotifikasiPanel extends JPanel {
         this.petugasView=user.getPeran()==Peran.PETUGAS;
         this.pengelolaView=user.getPeran()==Peran.PENGELOLA;
         this.pimpinanView=user.getPeran()==Peran.PIMPINAN;
-        setLayout(new BorderLayout(8,8));setBorder(BorderFactory.createEmptyBorder(15,15,15,15));
-        add(new JLabel("Notifikasi Anda"),BorderLayout.NORTH);
+        setLayout(new BorderLayout(12,12));setBackground(UiSupport.LIGHT);
+        setBorder(BorderFactory.createEmptyBorder(18,20,18,20));
+        content.setOpaque(false);
+        JPanel header=new JPanel(new BorderLayout(4,4));header.setOpaque(false);
+        header.add(UiSupport.title("Notifikasi Anda"),BorderLayout.NORTH);
+        header.add(UiSupport.subtitle("Pembaruan terkait laporan dan penugasan Anda."),BorderLayout.SOUTH);
+        add(header,BorderLayout.NORTH);
         emptyState.setFont(UiSupport.BODY_FONT); emptyState.setForeground(UiSupport.MUTED);
-        content.add(UiSupport.scroll(table),"list"); content.add(emptyState,"empty"); add(content,BorderLayout.CENTER);
-        JPanel actions=new JPanel(new FlowLayout(FlowLayout.RIGHT));JButton readAll=UiSupport.secondaryButton("Tandai Semua"),reload=new JButton("Muat Ulang");
+        emptyState.setBorder(BorderFactory.createEmptyBorder(24,16,24,16));
+        content.add(UiSupport.sectionCard("DAFTAR NOTIFIKASI",UiSupport.scroll(table)),"list");
+        content.add(UiSupport.sectionCard("NOTIFIKASI",emptyState),"empty"); add(content,BorderLayout.CENTER);
+        JPanel actions=new JPanel(new FlowLayout(FlowLayout.RIGHT));actions.setOpaque(false);
+        JButton readAll=UiSupport.secondaryButton("Tandai Semua"),reload=UiSupport.secondaryButton("Muat Ulang");
         read.setText("Tandai sudah dibaca"); read.setVisible(false);
         if(operatorView) { read.setText("Tandai telah Dibaca"); readAll.setText("Tandai semua sudah dibaca"); read.setVisible(false); }
         if(coordinatorView) { read.setText("Tandai sudah dibaca"); readAll.setText("Tandai semua sudah dibaca"); read.setVisible(false); }
@@ -63,12 +71,25 @@ public class NotifikasiPanel extends JPanel {
             }
             table.setModel(new DefaultTableModel(rows,new Object[]{"ID","Status","Waktu","Pesan"}){@Override public boolean isCellEditable(int r,int c){return false;}});
             table.getColumnModel().getColumn(0).setMinWidth(0);table.getColumnModel().getColumn(0).setMaxWidth(0);
+            table.getColumnModel().getColumn(1).setPreferredWidth(145);
+            table.getColumnModel().getColumn(2).setPreferredWidth(175);
             table.setDefaultRenderer(Object.class,new DefaultTableCellRenderer(){
                 @Override public Component getTableCellRendererComponent(JTable t,Object v,boolean selected,boolean focus,int row,int col){
                     super.getTableCellRendererComponent(t,v,selected,focus,row,col);
                     Object status=t.getValueAt(row,1);
                     boolean unread="BELUM DIBACA".equalsIgnoreCase(String.valueOf(status));
-                    setFont(getFont().deriveFont(unread?Font.BOLD:Font.PLAIN));return this;
+                    setFont(getFont().deriveFont(unread?Font.BOLD:Font.PLAIN));
+                    setForeground(selected?t.getSelectionForeground()
+                        :col==1 && unread?UiSupport.INFO:unread?UiSupport.TEXT:UiSupport.MUTED);
+                    Object hovered=t.getClientProperty("ders.hoverRow");
+                    boolean hover=hovered instanceof Integer hoverRow&&hoverRow==row;
+                    setBackground(selected?t.getSelectionBackground()
+                        :hover?UiSupport.TABLE_HOVER:row%2==0?UiSupport.WHITE:UiSupport.TABLE_ALT);
+                    if(col==1 && unread) setText("●  "+v);
+                    setHorizontalAlignment(UiSupport.isCompactColumn(t.getColumnName(col),v)
+                        ?SwingConstants.CENTER:SwingConstants.LEFT);
+                    setBorder(BorderFactory.createEmptyBorder(0,12,0,12));
+                    return this;
                 }
             });
             if(operatorView && items.isEmpty()) {

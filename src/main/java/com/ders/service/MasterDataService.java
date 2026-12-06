@@ -21,10 +21,19 @@ public class MasterDataService {
         if(user==null) throw new DataTidakValidException("Pengguna wajib diisi.");
         if(user.getIdPengguna()==actor.getIdPengguna() && !user.isAktif())
             throw new DataTidakValidException("Admin yang sedang login tidak dapat menonaktifkan akunnya sendiri.");
-        if(user.getUsername()==null || user.getUsername().isBlank()) throw new DataTidakValidException("Username wajib diisi.");
-        boolean duplicate=repository.semuaPengguna().stream().anyMatch(existing->
-            existing.getIdPengguna()!=user.getIdPengguna() && existing.getUsername().equalsIgnoreCase(user.getUsername().trim()));
-        if(duplicate) throw new DataTidakValidException("Username sudah digunakan.");
+        if(user.getUsername()==null || user.getUsername().trim().length()<4
+            || user.getUsername().trim().chars().anyMatch(Character::isWhitespace))
+            throw new DataTidakValidException("Username minimal 4 karakter dan tidak boleh mengandung spasi.");
+        if(repository.usernameDipakai(user.getUsername().trim(),user.getIdPengguna()))
+            throw new DataTidakValidException("Username sudah digunakan.");
+        if(user.getIdPengguna()>0) {
+            Pengguna existing=repository.pengguna(user.getIdPengguna());
+            if(existing==null) throw new DataTidakValidException("Pengguna tidak ditemukan.");
+            if(existing.getPeran()==Peran.ADMIN && existing.isAktif()
+                && (user.getPeran()!=Peran.ADMIN || !user.isAktif())
+                && repository.jumlahAdminAktifSelain(existing.getIdPengguna())==0)
+                throw new DataTidakValidException("Administrator aktif terakhir tidak dapat dinonaktifkan atau diturunkan perannya.");
+        }
         if(user.getIdPengguna()==0 && (password==null || password.isBlank()))
             throw new DataTidakValidException("Password awal wajib diisi.");
         repository.simpanPengguna(user,password,actor);
@@ -58,14 +67,19 @@ public class MasterDataService {
         if(user==null) throw new DataTidakValidException("Pengguna tidak ditemukan.");
         Pengguna inactive=PenggunaFactory.buat(user.getPeran(),user.getIdPengguna(),user.getNama(),
             user.getUsername(),user.getPasswordHash(),false);
+        inactive.setJabatan(user.getJabatan());
         simpanPengguna(inactive,null,actor);
     }
     public void hapus(String tabel,int id,Pengguna actor) throws DersException { cek(actor,"MASTER_KELOLA"); repository.hapusMaster(tabel,id,actor); }
     public String strategiAktif() throws DersException { return repository.strategiAktif(); }
     public String strategiAktif(Pengguna actor) throws DersException { cek(actor,"PENGATURAN_UBAH"); return repository.strategiAktif(); }
     public void ubahStrategi(String value,Pengguna actor) throws DersException { cek(actor,"PENGATURAN_UBAH"); repository.ubahStrategi(value,actor); }
-    private void cek(Pengguna actor,String permission) throws AutentikasiGagalException {
+    private void cek(Pengguna actor,String permission) throws DersException {
         if(actor==null || !actor.isAktif() || !actor.getHakAkses().contains(permission))
             throw new AutentikasiGagalException("Aksi memerlukan hak akses "+permission+".");
+        Pengguna current=repository.pengguna(actor.getIdPengguna());
+        if(current==null || !current.isAktif() || current.getPeran()!=actor.getPeran()
+            || !current.getHakAkses().contains(permission))
+            throw new AutentikasiGagalException("Sesi tidak aktif atau hak akses telah berubah.");
     }
 }

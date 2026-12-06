@@ -28,6 +28,7 @@ public class AppContext {
     public PenangananService penanganan() { return penanganan; }
     public PengungsianService pengungsian() { return pengungsian; }
     public MasterDataService master() { return master; }
+    public ProfilService profil() { return auth.profil(); }
     public RekapService rekap() { return rekap; }
     public NotifikasiService notifikasi() { return notifikasi; }
     public SimulasiService simulasi() { return simulasi; }
