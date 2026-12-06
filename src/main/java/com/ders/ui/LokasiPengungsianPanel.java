@@ -17,18 +17,20 @@ public class LokasiPengungsianPanel extends JPanel {
     private final AppContext app;
     private final JTable table=UiSupport.table(new Object[0][0],new Object[]{"ID","Nama","Alamat","Kapasitas","Terisi","Sisa","Kontak"});
     private final JButton editButton=UiSupport.secondaryButton("Ubah");
-    private final JButton removeButton=UiSupport.secondaryButton("Hapus");
+    private final JButton removeButton=UiSupport.dangerButton("Hapus");
     private final JButton crowdButton=UiSupport.secondaryButton("Update Jumlah Pengungsi");
     private final JButton linkButton=UiSupport.secondaryButton("Tautkan ke Kejadian");
     private final JButton unlinkButton=UiSupport.secondaryButton("Lepas Tautan");
     public LokasiPengungsianPanel(Pengguna actor,AppContext app) {
-        this.actor=actor; this.app=app; setLayout(new BorderLayout(8,8)); setBorder(BorderFactory.createEmptyBorder(15,15,15,15));
-        JLabel heading=new JLabel("Lokasi Pengungsian"); heading.setFont(new Font("Segoe UI",Font.BOLD,18));
+        this.actor=actor; this.app=app; setLayout(new BorderLayout(12,12)); setBackground(UiSupport.LIGHT);
+        setBorder(BorderFactory.createEmptyBorder(18,20,18,20));
+        JLabel heading=UiSupport.title("Lokasi Pengungsian");
         JPanel header=new JPanel(new BorderLayout(6,8)); header.setOpaque(false); header.add(heading,BorderLayout.NORTH);
         JPanel actions=new JPanel(new FlowLayout(FlowLayout.RIGHT,6,0)); JButton add=UiSupport.button("Tambah"),reload=UiSupport.secondaryButton("Muat Ulang");
+        actions.setOpaque(false);
         actions.add(reload); actions.add(unlinkButton); actions.add(linkButton); actions.add(crowdButton);
         actions.add(removeButton); actions.add(editButton); actions.add(add); header.add(actions,BorderLayout.CENTER); add(header,BorderLayout.NORTH);
-        add(UiSupport.scroll(table),BorderLayout.CENTER);
+        add(UiSupport.sectionCard("DAFTAR LOKASI",UiSupport.scroll(table)),BorderLayout.CENTER);
         reload.addActionListener(e->refresh()); add.addActionListener(e->edit(null));
         editButton.addActionListener(e->editSelected()); removeButton.addActionListener(e->remove());
         crowdButton.addActionListener(e->updateCrowd()); linkButton.addActionListener(e->editLinks(false)); unlinkButton.addActionListener(e->editLinks(true));
@@ -53,6 +55,13 @@ public class LokasiPengungsianPanel extends JPanel {
             for(int i=0;i<items.size();i++){LokasiPengungsian l=items.get(i);rows[i]=new Object[]{l.getIdLokasi(),l.getNama(),l.getAlamat(),l.getKapasitas(),l.getJumlahPengungsi(),l.sisaKapasitas(),l.getKontak()};}
             table.setModel(new DefaultTableModel(rows,new Object[]{"ID","Nama","Alamat","Kapasitas","Terisi","Sisa","Kontak"}){@Override public boolean isCellEditable(int r,int c){return false;}});
             table.getColumnModel().getColumn(0).setMinWidth(0);table.getColumnModel().getColumn(0).setMaxWidth(0);
+            table.getColumnModel().getColumn(4).setCellRenderer(new OccupancyBadgeRenderer());
+            table.getColumnModel().getColumn(1).setPreferredWidth(190);
+            table.getColumnModel().getColumn(2).setPreferredWidth(300);
+            table.getColumnModel().getColumn(3).setPreferredWidth(110);
+            table.getColumnModel().getColumn(4).setPreferredWidth(120);
+            table.getColumnModel().getColumn(5).setPreferredWidth(100);
+            table.getColumnModel().getColumn(6).setPreferredWidth(150);
             table.getSelectionModel().clearSelection(); updateActions();
         }catch(DersException ex){UiSupport.error(this,ex);}
     }
@@ -61,11 +70,15 @@ public class LokasiPengungsianPanel extends JPanel {
         JTextField capacity=new JTextField(existing==null?"100":String.valueOf(existing.getKapasitas())),occupancy=new JTextField(existing==null?"0":String.valueOf(existing.getJumlahPengungsi()));
         JTextField contact=new JTextField(existing==null?"":existing.getKontak());
         JTextField lat=new JTextField(existing==null||existing.getLatitude()==null?"":existing.getLatitude().toString()),lon=new JTextField(existing==null||existing.getLongitude()==null?"":existing.getLongitude().toString());
+        for(JTextField field:List.of(name,address,capacity,occupancy,contact,lat,lon)) UiSupport.styleInput(field);
         JPanel form=new JPanel(new GridLayout(0,2,6,6));
+        form.setOpaque(false);
         form.add(new JLabel("Nama"));form.add(name);form.add(new JLabel("Alamat"));form.add(address);
         form.add(new JLabel("Kapasitas"));form.add(capacity);form.add(new JLabel("Jumlah pengungsi"));form.add(occupancy);
         form.add(new JLabel("Kontak"));form.add(contact);form.add(new JLabel("Latitude"));form.add(lat);form.add(new JLabel("Longitude"));form.add(lon);
-        if(JOptionPane.showConfirmDialog(this,form,existing==null?"Tambah Lokasi":"Ubah Lokasi",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION) {
+        styleFormLabels(form);
+        JPanel dialog=UiSupport.sectionCard("INFORMASI LOKASI",form);
+        if(JOptionPane.showConfirmDialog(this,dialog,existing==null?"Tambah Lokasi":"Ubah Lokasi",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION) {
             try {
                 if(name.getText().isBlank()) throw new DataTidakValidException("Nama lokasi wajib diisi.");
                 if(address.getText().isBlank()) throw new DataTidakValidException("Alamat lokasi wajib diisi.");
@@ -105,16 +118,30 @@ public class LokasiPengungsianPanel extends JPanel {
     private void updateCrowd() {
         LokasiPengungsian location=selected(); if(location==null){JOptionPane.showMessageDialog(this,"Pilih lokasi terlebih dahulu.");return;}
         JPanel form=new JPanel(new GridLayout(0,2,6,6));
+        form.setOpaque(false);
         form.add(new JLabel("Kapasitas")); form.add(new JLabel(String.valueOf(location.getKapasitas())));
         form.add(new JLabel("Jumlah saat ini")); form.add(new JLabel(String.valueOf(location.getJumlahPengungsi())));
         form.add(new JLabel("Sisa kapasitas")); form.add(new JLabel(String.valueOf(location.sisaKapasitas())));
         JSpinner amount=new JSpinner(new SpinnerNumberModel(location.getJumlahPengungsi(),0,Integer.MAX_VALUE,1));
+        UiSupport.styleSpinner(amount);
         form.add(new JLabel("Jumlah baru")); form.add(amount);
-        if(JOptionPane.showConfirmDialog(this,form,"Update Jumlah Pengungsi",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        styleFormLabels(form);
+        if(JOptionPane.showConfirmDialog(this,UiSupport.sectionCard("KAPASITAS PENGUNGSI",form),
+            "Update Jumlah Pengungsi",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         try{app.pengungsian().updateJumlahPengungsi(location.getIdLokasi(),(Integer)amount.getValue(),actor);refresh();
             JOptionPane.showMessageDialog(this,"Jumlah pengungsi berhasil diperbarui.","DERS",JOptionPane.INFORMATION_MESSAGE);
         }catch(DersException ex){UiSupport.error(this,ex);}
     }
+
+    private void styleFormLabels(JPanel form) {
+        for(Component component:form.getComponents()) {
+            if(component instanceof JLabel label) {
+                label.setFont(UiSupport.BODY_FONT);
+                label.setForeground(UiSupport.TEXT);
+            }
+        }
+    }
+
     private void editLinks(boolean remove) {
         LokasiPengungsian location=selected(); if(location==null)return;
         try {

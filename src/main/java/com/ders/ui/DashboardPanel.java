@@ -19,7 +19,7 @@ public class DashboardPanel extends JPanel {
     private final JComboBox<String> status = new JComboBox<>();
     private final JComboBox<String> priority = new JComboBox<>();
     private final JComboBox<String> type = new JComboBox<>();
-    private final JTextField search = new JTextField(16);
+    private final JTextField search = UiSupport.placeholderField(16,"Cari kode, jenis, atau lokasi...");
     private final JTable table = UiSupport.table(new Object[0][0],
         new Object[]{"ID", "Kode", "Jenis", "Lokasi", "Prioritas", "Status", "Terlambat", "Korban"});
     private final JLabel message = new JLabel(" ");
@@ -44,10 +44,11 @@ public class DashboardPanel extends JPanel {
         workspace.setOpaque(false);
         workspace.add(createFilters(), BorderLayout.NORTH);
         table.getColumnModel().getColumn(4).setCellRenderer(new PrioritasBadgeRenderer());
+        table.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
         table.getColumnModel().getColumn(6).setCellRenderer(lateRenderer());
         table.getColumnModel().getColumn(0).setMinWidth(0);
         table.getColumnModel().getColumn(0).setMaxWidth(0);
-        workspace.add(UiSupport.scroll(table), BorderLayout.CENTER);
+        workspace.add(UiSupport.sectionCard("DAFTAR KEJADIAN",UiSupport.scroll(table)), BorderLayout.CENTER);
         workspace.add(createFooter(), BorderLayout.SOUTH);
         add(workspace, BorderLayout.CENTER);
 
@@ -76,12 +77,7 @@ public class DashboardPanel extends JPanel {
         copy.add(title);
         copy.add(subtitle);
 
-        JLabel live = new JLabel("●  PEMANTAUAN AKTIF");
-        live.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 11));
-        live.setForeground(new Color(13, 125, 111));
-        live.setBackground(new Color(220, 248, 241));
-        live.setOpaque(true);
-        live.setBorder(BorderFactory.createEmptyBorder(9, 12, 9, 12));
+        JLabel live = UiSupport.badge("●  PEMANTAUAN AKTIF", UiSupport.SUCCESS, UiSupport.SUCCESS_BG);
         heading.add(copy, BorderLayout.WEST);
         heading.add(live, BorderLayout.EAST);
         return heading;
@@ -90,20 +86,21 @@ public class DashboardPanel extends JPanel {
     private JComponent createFilters() {
         JPanel filterCard = UiSupport.card();
         filterCard.setLayout(new BorderLayout(8, 10));
-        JLabel heading = new JLabel("Cari dan filter kejadian");
-        heading.setFont(UiSupport.SEMIBOLD_FONT);
-        heading.setForeground(UiSupport.TEXT);
+        JLabel heading = UiSupport.sectionTitle("Cari dan filter kejadian");
 
         status.addItem("Semua status");
         for (StatusKejadian value : StatusKejadian.values()) status.addItem(value.name());
         priority.addItem("Semua prioritas");
         for (Prioritas value : Prioritas.values()) priority.addItem(value.name());
         type.addItem("Semua jenis");
-        UiSupport.styleInput(status);
-        UiSupport.styleInput(priority);
-        UiSupport.styleInput(type);
+        UiSupport.styleCombo(status);
+        UiSupport.styleCombo(priority);
+        UiSupport.styleCombo(type);
         UiSupport.styleInput(search);
-        search.setToolTipText("Cari kode atau lokasi");
+        search.setToolTipText("Cari kode, jenis, atau lokasi...");
+        status.setPreferredSize(new Dimension(180,40));
+        priority.setPreferredSize(new Dimension(180,40));
+        type.setPreferredSize(new Dimension(190,40));
 
         JPanel controls = new JPanel(new GridBagLayout());
         controls.setOpaque(false);
@@ -121,10 +118,6 @@ public class DashboardPanel extends JPanel {
         c.weightx = 0;
         c.insets = new Insets(18, 0, 0, 0);
         JButton apply = UiSupport.button("Terapkan");
-        apply.setForeground(UiSupport.WHITE);
-        apply.setBackground(UiSupport.BLUE);
-        apply.setOpaque(true);
-        apply.setContentAreaFilled(true);
         apply.addActionListener(e -> refresh());
         controls.add(apply, c);
         filterCard.add(heading, BorderLayout.NORTH);
@@ -137,9 +130,10 @@ public class DashboardPanel extends JPanel {
         field.setOpaque(false);
         field.setLayout(new BoxLayout(field, BoxLayout.Y_AXIS));
         JLabel caption = new JLabel(label);
-        caption.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 10));
+        caption.setFont(UiSupport.BODY_FONT);
         caption.setForeground(UiSupport.MUTED);
         caption.setBorder(BorderFactory.createEmptyBorder(0, 1, 5, 0));
+        caption.setAlignmentX(Component.LEFT_ALIGNMENT);
         field.add(caption);
         field.add(input);
         c.gridx++;
@@ -220,7 +214,7 @@ public class DashboardPanel extends JPanel {
                     event.getLaporan().getAlamat(),
                     event.getPrioritas() == null ? null : event.getPrioritas().name(),
                     event.getStatus().name(),
-                    event.cekTerlambat(app.waktu().sekarang()) ? "TERLAMBAT" : "",
+                    event.cekTerlambat(app.waktu().sekarang()) ? "Ya" : "Tidak",
                     event.getLaporan().getJumlahKorban()
                 };
             }
@@ -231,12 +225,17 @@ public class DashboardPanel extends JPanel {
             });
             UiSupport.styleTable(table);
             table.getColumnModel().getColumn(4).setCellRenderer(new PrioritasBadgeRenderer());
+            table.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
             table.getColumnModel().getColumn(6).setCellRenderer(lateRenderer());
             table.getColumnModel().getColumn(0).setMinWidth(0);
             table.getColumnModel().getColumn(0).setMaxWidth(0);
             table.getColumnModel().getColumn(1).setPreferredWidth(115);
             table.getColumnModel().getColumn(2).setPreferredWidth(150);
             table.getColumnModel().getColumn(3).setPreferredWidth(280);
+            table.getColumnModel().getColumn(4).setPreferredWidth(145);
+            table.getColumnModel().getColumn(5).setPreferredWidth(165);
+            table.getColumnModel().getColumn(6).setPreferredWidth(100);
+            table.getColumnModel().getColumn(7).setPreferredWidth(90);
             table.getColumnModel().getColumn(0).setPreferredWidth(0);
         } catch (Exception ex) {
             UiSupport.error(this, ex);
@@ -245,19 +244,18 @@ public class DashboardPanel extends JPanel {
 
     private void updateCards(EnumMap<StatusKejadian, Long> totals) {
         cards.removeAll();
-        Color[] accents = {
-            new Color(37, 99, 235),
-            new Color(13, 148, 136),
-            new Color(217, 119, 6),
-            new Color(220, 65, 78),
-            new Color(124, 92, 207)
-        };
-        int index = 0;
         for (StatusKejadian value : StatusKejadian.values()) {
+            Color accent = switch (value.name()) {
+                case "SELESAI" -> UiSupport.SUCCESS;
+                case "DALAM_PENANGANAN" -> UiSupport.WARNING;
+                case "DITOLAK", "TERLAMBAT" -> UiSupport.DANGER;
+                case "BARU", "TERVERIFIKASI" -> UiSupport.INFO;
+                default -> UiSupport.TEAL;
+            };
             JPanel card = new JPanel(new BorderLayout(4, 8));
             card.setBackground(UiSupport.WHITE);
             card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 4, 0, 0, accents[index++ % accents.length]),
+                BorderFactory.createMatteBorder(0, 4, 0, 0, accent),
                 BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(UiSupport.BORDER),
                     BorderFactory.createEmptyBorder(12, 14, 12, 12)
@@ -284,9 +282,16 @@ public class DashboardPanel extends JPanel {
             public Component getTableCellRendererComponent(JTable current, Object value, boolean selected,
                                                            boolean focus, int row, int column) {
                 super.getTableCellRendererComponent(current, value, selected, focus, row, column);
-                setForeground("TERLAMBAT".equals(value) ? new Color(190, 43, 55)
+                boolean late = "Ya".equals(value);
+                setForeground(late ? UiSupport.DANGER
                     : selected ? current.getSelectionForeground() : UiSupport.MUTED);
-                setFont(getFont().deriveFont("TERLAMBAT".equals(value) ? Font.BOLD : Font.PLAIN));
+                setBackground(selected ? current.getSelectionBackground()
+                    : late ? UiSupport.DANGER_BG
+                    : row % 2 == 0 ? UiSupport.WHITE : UiSupport.TABLE_ALT);
+                setText(String.valueOf(value));
+                setFont(getFont().deriveFont(late ? Font.BOLD : Font.PLAIN));
+                setHorizontalAlignment(SwingConstants.CENTER);
+                setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
                 return this;
             }
         };

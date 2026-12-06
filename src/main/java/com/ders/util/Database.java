@@ -38,11 +38,34 @@ public class Database {
         // [PBO: Exception Handling] Resource JDBC selalu ditutup otomatis.
         try (Connection connection = koneksi(); Statement st = connection.createStatement()) {
             for (String sql : SKEMA) st.execute(sql);
+            ensurePenggunaColumn(connection, "jabatan", "TEXT NOT NULL DEFAULT ''");
+            ensurePenggunaColumn(connection, "email", "TEXT NOT NULL DEFAULT ''");
+            ensurePenggunaColumn(connection, "no_telepon", "TEXT NOT NULL DEFAULT ''");
+            ensurePenggunaColumn(connection, "unit_instansi", "TEXT NOT NULL DEFAULT ''");
+            ensurePenggunaColumn(connection, "login_terakhir", "TEXT");
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM pengguna")) {
                 if (rs.next() && rs.getInt(1) == 0) seed(connection);
             }
         } catch (SQLException ex) {
             throw new DersException("Gagal menyiapkan database: " + ex.getMessage(), ex);
+        }
+    }
+
+    private void ensurePenggunaColumn(Connection connection, String column, String declaration) throws SQLException {
+        boolean found = false;
+        try (Statement statement = connection.createStatement();
+             ResultSet columns = statement.executeQuery("PRAGMA table_info(pengguna)")) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("name"))) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE pengguna ADD COLUMN " + column + " " + declaration);
+            }
         }
     }
 
@@ -170,7 +193,7 @@ public class Database {
     public static LocalDateTime parse(String value) { return value == null ? null : LocalDateTime.parse(value, FORMAT); }
 
     private static final List<String> SKEMA = new ArrayList<>(List.of(
-        "CREATE TABLE IF NOT EXISTS pengguna(id_pengguna INTEGER PRIMARY KEY AUTOINCREMENT,nama TEXT NOT NULL,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,peran TEXT NOT NULL CHECK(peran IN ('ADMIN','OPERATOR','KOORDINATOR','PETUGAS','PENGELOLA','PIMPINAN')),aktif INTEGER NOT NULL DEFAULT 1 CHECK(aktif IN (0,1)),dibuat_pada TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS pengguna(id_pengguna INTEGER PRIMARY KEY AUTOINCREMENT,nama TEXT NOT NULL,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,peran TEXT NOT NULL CHECK(peran IN ('ADMIN','OPERATOR','KOORDINATOR','PETUGAS','PENGELOLA','PIMPINAN')),aktif INTEGER NOT NULL DEFAULT 1 CHECK(aktif IN (0,1)),dibuat_pada TEXT NOT NULL,jabatan TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',no_telepon TEXT NOT NULL DEFAULT '',unit_instansi TEXT NOT NULL DEFAULT '',login_terakhir TEXT)",
         "CREATE TABLE IF NOT EXISTS jenis_bencana(id_jenis INTEGER PRIMARY KEY AUTOINCREMENT,nama_jenis TEXT NOT NULL UNIQUE)",
         "CREATE TABLE IF NOT EXISTS laporan_kejadian(id_laporan INTEGER PRIMARY KEY AUTOINCREMENT,kode_laporan TEXT NOT NULL UNIQUE,id_jenis INTEGER NOT NULL,nama_pelapor TEXT NOT NULL,no_telepon TEXT,alamat TEXT,latitude REAL,longitude REAL,deskripsi TEXT NOT NULL,jumlah_korban INTEGER NOT NULL DEFAULT 0 CHECK(jumlah_korban>=0),foto_url TEXT,waktu_kejadian TEXT NOT NULL,waktu_lapor TEXT NOT NULL,FOREIGN KEY(id_jenis) REFERENCES jenis_bencana(id_jenis),CHECK(alamat IS NOT NULL OR (latitude IS NOT NULL AND longitude IS NOT NULL)))",
         "CREATE TABLE IF NOT EXISTS kejadian(id_kejadian INTEGER PRIMARY KEY AUTOINCREMENT,id_laporan INTEGER NOT NULL UNIQUE,id_operator INTEGER,tingkat_kerusakan INTEGER CHECK(tingkat_kerusakan IS NULL OR tingkat_kerusakan BETWEEN 1 AND 5),ada_ancaman_susulan INTEGER NOT NULL DEFAULT 0 CHECK(ada_ancaman_susulan IN (0,1)),skor_prioritas INTEGER,prioritas TEXT CHECK(prioritas IS NULL OR prioritas IN ('RENDAH','SEDANG','TINGGI','KRITIS')),status TEXT NOT NULL DEFAULT 'DILAPORKAN' CHECK(status IN ('DILAPORKAN','TERVERIFIKASI','DALAM_PENANGANAN','SELESAI','DITOLAK')),alasan_tolak TEXT,waktu_verifikasi TEXT,waktu_selesai TEXT,FOREIGN KEY(id_laporan) REFERENCES laporan_kejadian(id_laporan),FOREIGN KEY(id_operator) REFERENCES pengguna(id_pengguna))",
@@ -184,8 +207,11 @@ public class Database {
         "CREATE TABLE IF NOT EXISTS riwayat_status(id_riwayat INTEGER PRIMARY KEY AUTOINCREMENT,id_kejadian INTEGER NOT NULL,id_pengguna INTEGER,status_lama TEXT,status_baru TEXT NOT NULL,catatan TEXT,waktu TEXT NOT NULL,FOREIGN KEY(id_kejadian) REFERENCES kejadian(id_kejadian) ON DELETE CASCADE,FOREIGN KEY(id_pengguna) REFERENCES pengguna(id_pengguna))",
         "CREATE TABLE IF NOT EXISTS notifikasi(id_notifikasi INTEGER PRIMARY KEY AUTOINCREMENT,id_pengguna INTEGER NOT NULL,pesan TEXT NOT NULL,sudah_dibaca INTEGER NOT NULL DEFAULT 0 CHECK(sudah_dibaca IN (0,1)),waktu TEXT NOT NULL,FOREIGN KEY(id_pengguna) REFERENCES pengguna(id_pengguna))",
         "CREATE TABLE IF NOT EXISTS konfigurasi(kunci TEXT PRIMARY KEY,nilai TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS audit_log(id_audit INTEGER PRIMARY KEY AUTOINCREMENT,actor_user_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,aksi TEXT NOT NULL,detail TEXT NOT NULL,waktu TEXT NOT NULL,FOREIGN KEY(actor_user_id) REFERENCES pengguna(id_pengguna),FOREIGN KEY(target_user_id) REFERENCES pengguna(id_pengguna))",
         "CREATE INDEX IF NOT EXISTS idx_kejadian_status ON kejadian(status,prioritas)",
         "CREATE INDEX IF NOT EXISTS idx_petugas_status ON petugas(status)",
-        "CREATE INDEX IF NOT EXISTS idx_notifikasi_user ON notifikasi(id_pengguna,sudah_dibaca)"
+        "CREATE INDEX IF NOT EXISTS idx_notifikasi_user ON notifikasi(id_pengguna,sudah_dibaca)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_actor_time ON audit_log(actor_user_id,waktu DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_target_time ON audit_log(target_user_id,waktu DESC)"
     ));
 }

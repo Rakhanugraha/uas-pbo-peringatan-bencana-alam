@@ -21,15 +21,41 @@ public class AlokasiPanel extends JPanel {
     private final Map<Integer,JSpinner> equipmentInputs=new LinkedHashMap<>();
     private final JLabel status=new JLabel("Pilih kejadian yang sudah diverifikasi.");
     public AlokasiPanel(Pengguna actor,AppContext app) {
-        this.actor=actor; this.app=app; setLayout(new BorderLayout(10,10)); setBorder(BorderFactory.createEmptyBorder(15,15,15,15));
-        JPanel top=new JPanel(new FlowLayout(FlowLayout.LEFT)); top.add(new JLabel("Kejadian")); incident.setPreferredSize(new Dimension(560,28)); top.add(incident);
+        this.actor=actor; this.app=app; setLayout(new BorderLayout(12,12)); setBackground(UiSupport.LIGHT);
+        setBorder(BorderFactory.createEmptyBorder(18,20,18,20));
+        incident.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, false);
+                setText(value == null ? "Pilih kejadian" : value.toString());
+                return this;
+            }
+        });
+        UiSupport.styleCombo(incident);
+        JPanel top=UiSupport.card(); top.setLayout(new BorderLayout(10,8));
+        top.add(UiSupport.sectionTitle("PILIH KEJADIAN"),BorderLayout.NORTH);
+        JPanel selector=new JPanel(new BorderLayout(8,0)); selector.setOpaque(false);
+        JLabel incidentLabel=new JLabel("Kejadian terverifikasi");incidentLabel.setFont(UiSupport.SEMIBOLD_FONT);
+        incidentLabel.setForeground(UiSupport.TEXT);selector.add(incidentLabel,BorderLayout.WEST);
+        selector.add(incident,BorderLayout.CENTER);
         JButton reload=UiSupport.secondaryButton("Muat Ulang"),allocate=UiSupport.button("Alokasikan");
-        top.add(reload); top.add(allocate); add(top,BorderLayout.NORTH);
+        JPanel selectorActions=new JPanel(new FlowLayout(FlowLayout.RIGHT,8,0)); selectorActions.setOpaque(false);
+        selectorActions.add(reload); selectorActions.add(allocate); selector.add(selectorActions,BorderLayout.EAST);
+        top.add(selector,BorderLayout.CENTER); add(top,BorderLayout.NORTH);
         JPanel resources=new JPanel(new GridLayout(1,2,12,0)); resources.setOpaque(false);
         staffPanel.setLayout(new BoxLayout(staffPanel,BoxLayout.Y_AXIS)); equipmentPanel.setLayout(new BoxLayout(equipmentPanel,BoxLayout.Y_AXIS));
-        resources.add(section("Petugas tersedia",new JScrollPane(staffPanel))); resources.add(section("Peralatan dan stok",new JScrollPane(equipmentPanel)));
+        staffPanel.setBackground(UiSupport.WHITE); equipmentPanel.setBackground(UiSupport.WHITE);
+        JScrollPane staffScroll=new JScrollPane(staffPanel); staffScroll.setBorder(BorderFactory.createEmptyBorder());
+        staffScroll.getViewport().setBackground(UiSupport.WHITE);
+        JScrollPane equipmentScroll=new JScrollPane(equipmentPanel); equipmentScroll.setBorder(BorderFactory.createEmptyBorder());
+        equipmentScroll.getViewport().setBackground(UiSupport.WHITE);
+        resources.add(section("PETUGAS TERSEDIA",staffScroll)); resources.add(section("PERALATAN & STOK",equipmentScroll));
         add(resources,BorderLayout.CENTER);
-        JPanel footer=new JPanel(new BorderLayout()); footer.add(status,BorderLayout.CENTER);
+        JPanel footer=UiSupport.card(); footer.setLayout(new BorderLayout(10,0));
+        status.setForeground(UiSupport.MUTED);
+        status.setFont(UiSupport.BODY_FONT);
+        footer.add(status,BorderLayout.CENTER);
         JButton link=UiSupport.secondaryButton("Tautkan Lokasi"); footer.add(link,BorderLayout.EAST); add(footer,BorderLayout.SOUTH);
         reload.addActionListener(e->load()); incident.addActionListener(e->loadResources()); allocate.addActionListener(e->allocate());
         link.addActionListener(e->linkLocation());
@@ -39,7 +65,8 @@ public class AlokasiPanel extends JPanel {
         load();
     }
     private JPanel section(String title,Component body) {
-        JPanel p=new JPanel(new BorderLayout(6,6)); p.setBorder(BorderFactory.createTitledBorder(title)); p.add(body,BorderLayout.CENTER); return p;
+        if(body instanceof JComponent component) component.setBorder(BorderFactory.createEmptyBorder());
+        return UiSupport.sectionCard(title,body);
     }
     private void load() {
         try {
@@ -52,13 +79,22 @@ public class AlokasiPanel extends JPanel {
         try {
             staffPanel.removeAll(); staffChecks.clear();
             for(Petugas p:app.penanganan().petugasTersedia(actor)) {
-                JCheckBox check=new JCheckBox(p.getNama()+" — "+p.getKeahlian()); check.setOpaque(false); staffChecks.put(p.getId(),check); staffPanel.add(check);
+                JCheckBox check=new JCheckBox(p.getNama()+" — "+p.getKeahlian());
+                check.setOpaque(false);check.setForeground(UiSupport.TEXT);check.setFont(UiSupport.BODY_FONT);
+                staffChecks.put(p.getId(),check); staffPanel.add(check);
             }
             equipmentPanel.removeAll(); equipmentInputs.clear();
             for(Peralatan e:app.penanganan().daftarPeralatan(actor)) {
-                JPanel row=new JPanel(new FlowLayout(FlowLayout.LEFT)); row.setOpaque(false);
-                row.add(new JLabel(e.getNama()+" (stok "+e.getStokTersedia()+")"));
-                JSpinner quantity=new JSpinner(new SpinnerNumberModel(0,0,e.getStokTersedia(),1)); row.add(quantity);
+                JPanel row=new JPanel(new BorderLayout(8,0)); row.setOpaque(false);
+                JLabel equipmentName=new JLabel(e.getNama());
+                equipmentName.setFont(UiSupport.BODY_FONT);
+                equipmentName.setForeground(UiSupport.TEXT);
+                row.add(equipmentName,BorderLayout.CENTER);
+                JLabel stock=UiSupport.badge("Stok " + e.getStokTersedia(),UiSupport.INFO,UiSupport.INFO_BG);
+                row.add(stock,BorderLayout.WEST);
+                JSpinner quantity=new JSpinner(new SpinnerNumberModel(0,0,e.getStokTersedia(),1));
+                UiSupport.styleSpinner(quantity);quantity.setPreferredSize(new Dimension(90,40));
+                row.add(quantity,BorderLayout.EAST);
                 equipmentInputs.put(e.getId(),quantity); equipmentPanel.add(row);
             }
             staffPanel.revalidate(); equipmentPanel.revalidate(); staffPanel.repaint(); equipmentPanel.repaint();
