@@ -78,7 +78,7 @@ JUnit memakai database SQLite sementara dan tidak membaca atau mengubah `ders.db
 Kelompok 21 — Kelas C (D05 Disaster Emergency Response System)
 
 - Rakha Fauzan Nugraha — 257006111083
-- Gemmy Dwirismari Hagi — 257006111074
+- Gemmy Dwirismariyan Hagi — 257006111074
 - Nathanael Firla Putra Lumbantobing — 257006111075
 
 
